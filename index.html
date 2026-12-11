@@ -8,7 +8,7 @@
 <title>소리쌓기</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <svg hidden xmlns="http://www.w3.org/2000/svg"><defs>
@@ -62,18 +62,20 @@
 <dialog id="rec" data-phase="setup" aria-labelledby="recTitle">
   <div class="dhead"><h2 id="recTitle"></h2><button class="icon" data-close aria-label="닫기"><svg><use href="#i-x"/></svg></button></div>
   <div class="setup">
-    <div class="seg big" id="kind" role="group" aria-label="소리 종류"><button data-v="mic"><svg><use href="#i-mic"/></svg>마이크</button><button data-v="drum"><svg><use href="#i-drum"/></svg>드럼</button></div>
-    <div class="row"><span>길이</span><div class="seg" id="bars" role="group" aria-label="길이"><button data-v="1">1마디</button><button data-v="2">2마디</button><button data-v="4">4마디</button></div></div>
+    <div class="seg big" id="kind" role="group" aria-label="소리 종류"><button data-v="mic"><svg><use href="#i-mic"/></svg>마이크</button><button data-v="inst"><svg><use href="#i-drum"/></svg>악기</button></div>
+    <div class="insts onlyinst" id="insts" role="group" aria-label="악기 고르기"></div>
+    <div class="seg onlyinst" id="mode" role="group" aria-label="연주 방식"></div>
+    <div class="row"><span>길이</span><div class="seg" id="bars" role="group" aria-label="길이"><button data-v="1">1마디</button><button data-v="2">2마디</button><button data-v="4" class="nomachine">4마디</button></div></div>
     <label class="row onlymic"><span>이어폰을 꽂았어요<small>안 꽂으면 녹음할 때 다른 소리를 잠깐 꺼요</small></span><input type="checkbox" class="sw" id="phones"></label>
-    <label class="row onlydrum"><span>박자 자동으로 맞추기</span><input type="checkbox" class="sw" id="quant" checked></label>
+    <label class="row onlyinst nomachine"><span>박자 자동으로 맞추기</span><input type="checkbox" class="sw" id="quant" checked></label>
   </div>
-  <div class="go">
+  <div class="go nomachine">
     <button id="recBtn" class="recbtn"><svg class="ring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92"/><circle id="ring" cx="100" cy="100" r="92" pathLength="100"/></svg><span id="recNum"></span></button>
-    <p id="recMsg" role="status"></p>
-    <div class="beats dark" id="recBeats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="gotext"><p id="recMsg" role="status"></p>
+    <div class="beats dark" id="recBeats" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
     <div class="meter onlymic" aria-hidden="true"><i id="meter"></i></div>
   </div>
-  <div class="pads onlydrum" id="pads"></div>
+  <div class="onlyinst" id="pads"></div>
   <button class="btn cancel" id="recCancel">녹음 취소</button>
 </dialog>
 
@@ -100,19 +102,19 @@
 
 <dialog id="dlgHelp"><div class="dhead"><h2>이렇게 해요</h2><button class="icon" data-close aria-label="닫기"><svg><use href="#i-x"/></svg></button></div>
   <ol class="steps">
-    <li><b>소리 쌓기를 눌러요</b>마이크와 드럼 가운데 고르고 길이를 정해요.</li>
+    <li><b>소리 쌓기를 눌러요</b>마이크나 악기를 고르고 길이를 정해요.</li>
     <li><b>빨간 버튼을 눌러요</b>4, 3, 2, 1 다음에 녹음이 시작되고 저절로 끝나요.</li>
     <li><b>한 겹 더 쌓아요</b>소리는 계속 되풀이돼요. 8개까지 쌓을 수 있어요.</li>
     <li><b>켜고 끄며 연주해요</b>색깔 버튼을 눌러 소리를 켜고 꺼요. 효과도 골라 보세요.</li>
     <li><b>작품을 저장해요</b>‘공연 녹음’을 누르면 연주가 파일로 남아요.</li>
   </ol>
-  <p class="note">녹음은 서버로 보내지 않고 이 기기에만 저장돼요.</p>
+  <p class="note">녹음은 서버로 보내지 않고 이 기기에만 저장돼요. 악기 소리: FluidR3 GM(Frank Wen, CC BY 3.0)</p>
   <button class="btn main" data-close>알겠어요</button>
 </dialog>
 
 <dialog id="dlgAsk" class="ask"><h2 id="askTitle"></h2><p id="askBody"></p><div class="btns"><button class="btn" data-close>취소</button><button class="btn rec" id="askOk">모두 지우기</button></div></dialog>
 
 <div id="toast" role="status" hidden><span></span><button></button></div>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

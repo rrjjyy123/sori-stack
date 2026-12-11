@@ -1,38 +1,4 @@
-// 드럼 소리: 음원 파일 없이 계산으로 만든다.
-export const PADS = [
-  { id: 'kick', name: '쿵', sub: '큰북' }, { id: 'snare', name: '탁', sub: '작은북' },
-  { id: 'hat', name: '칫', sub: '하이햇' }, { id: 'open', name: '치잉', sub: '심벌' },
-  { id: 'clap', name: '짝', sub: '손뼉' }, { id: 'tom', name: '둥', sub: '탐탐' },
-  { id: 'shaker', name: '착', sub: '셰이커' }, { id: 'bell', name: '땡', sub: '카우벨' },
-];
-const TAU = Math.PI * 2;
-function make(sr, dur, fn) {
-  const n = Math.floor(sr * dur), d = new Float32Array(n);
-  for (let i = 0; i < n; i++) d[i] = fn(i / sr, i);
-  const f = Math.floor(sr * 0.01);
-  for (let i = 0; i < f; i++) d[n - 1 - i] *= i / f;
-  return d;
-}
-function noise() { let p = 0; return { white: () => Math.random() * 2 - 1, high() { const w = Math.random() * 2 - 1, o = w - p; p = w; return o * .6; } }; }
-export function drumData(sr) {
-  const N = noise(), e = (t, k) => Math.exp(-t * k);
-  let ph = 0;
-  const sweep = (f) => (ph += TAU * f / sr, Math.sin(ph));
-  const out = {};
-  ph = 0; out.kick = make(sr, .5, t => .95 * sweep(48 + 130 * e(t, 32)) * e(t, 8) + .2 * N.white() * e(t, 250));
-  ph = 0; out.snare = make(sr, .3, t => .5 * N.high() * e(t, 17) + .25 * N.white() * e(t, 24) + .4 * sweep(185) * e(t, 24));
-  out.hat = make(sr, .1, t => .5 * N.high() * e(t, 60));
-  out.open = make(sr, .7, t => .45 * N.high() * e(t, 6.5));
-  const sn = Math.sin(TAU * 1300 / sr / 2) * 2; let lo = 0, bp = 0;
-  out.clap = make(sr, .3, t => {
-    const env = t < .03 ? e(t % .01, 220) : e(t - .03, 22);
-    const w = N.white() * env; lo += sn * bp; const hi = w - lo - .7 * bp; bp += sn * hi; return .9 * bp;
-  });
-  ph = 0; out.tom = make(sr, .5, t => .8 * sweep(95 + 70 * e(t, 14)) * e(t, 8));
-  out.shaker = make(sr, .14, t => .4 * N.high() * Math.min(1, t / .025) * e(Math.max(0, t - .025), 40));
-  out.bell = make(sr, .35, t => .16 * (Math.sign(Math.sin(TAU * 562 * t)) + Math.sign(Math.sin(TAU * 845 * t))) * e(t, 13));
-  return out;
-}
+// 소리 효과
 // 효과: {input, output, stop}
 const irCache = new WeakMap();
 function impulse(ctx) {

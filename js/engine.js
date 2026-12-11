@@ -1,8 +1,11 @@
-import { PADS, drumData, buildFx } from './sounds.js';
+import { buildFx } from './sounds.js?v=3';
+import { INST, Bank } from './instruments.js?v=3';
 
 const PRE = 0.05;              // 고리 이음매를 부드럽게 잇는 길이(초)
 const ua = navigator.userAgent;
 export const defaultLatency = /Android/.test(ua) ? .16 : /iPad|iPhone/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? .07 : .09;
+const META = ['data', 'bars', 'phase', 'kind', 'peaks', 'inst', 'mode', 'pattern'];
+const LIVE = .8;               // 누를 때 나는 소리의 크기
 const mod = (a, b) => ((a % b) + b) % b;
 
 export class Engine {
@@ -16,9 +19,7 @@ export class Engine {
     setupLimiter(this.limiter);
     this.loopBus.connect(this.master).connect(this.limiter).connect(c.destination);
     this.clickBus = c.createGain(); this.clickBus.connect(c.destination);
-    const d = drumData(this.sr);
-    this.pads = PADS.map(p => d[p.id]);
-    this.padBuf = this.pads.map(x => this.toBuffer(x));
+    this.bank = new Bank(c); this.voices = {};
     this.onRecorded = this.onState = () => {};
     setInterval(() => this.tick(), 25);
   }
@@ -40,11 +41,12 @@ export class Engine {
   begin(t0, firstBeat) {
     this.t0 = t0; this.nextBeat = firstBeat;
     this.tracks.forEach(t => this.startTrack(t, t0));
+    if (this.pv) this.startTrack(this.pv, t0);
     this.onState();
   }
   stop() {
     if (this.rec) { this.cancelRec(true); }
-    this.t0 = null; this.tracks.forEach(t => this.stopTrack(t)); this.onState();
+    this.t0 = null; this.tracks.forEach(t => this.stopTrack(t)); if (this.pv) this.stopTrack(this.pv); this.onState();
   }
   chain(t) {
     if (!t.gain) { t.gain = this.ctx.createGain(); t.gain.gain.value = t.muted ? 0 : t.volume; t.gain.connect(this.loopBus); }
@@ -91,7 +93,7 @@ export class Engine {
     if (!r.head && now > r.end - .15) this.handOff(r);
     if (now > r.end + (r.kind === 'mic' ? this.latency : 0) + .03) {
       const need = Math.round((r.end + this.latency) * this.sr);
-      if (r.kind === 'drum' || (r.last || 0) >= need || now > r.end + this.latency + .6) this.finish(r);
+      if (r.kind !== 'mic' || (r.last || 0) >= need || now > r.end + this.latency + .6) this.finish(r);
     }
   }
   click(at, strong, loud = .35) {
@@ -134,7 +136,7 @@ export class Engine {
   }
 
   /* ---------- 녹음 ---------- */
-  async record(track, kind, bars) {
+  async record(track, kind, bars, meta = {}) {
     if (kind === 'mic') await this.openMic(); else await this.wake();
     if (this.rec) return;
     const now = this.ctx.currentTime, wasStopped = !this.playing, hush = kind === 'mic' && !this.headphones;
@@ -150,7 +152,7 @@ export class Engine {
     const t0 = wasStopped ? start : this.t0;
     const k = Math.round((start - t0) / this.barDur);
     const isNew = !this.tracks.includes(track);
-    this.rec = { track, kind, bars, start, end: start + bars * this.barDur, phase: mod(k, bars), hush, wasStopped, isNew, chunks: [], hits: [] };
+    this.rec = { track, kind, bars, start, end: start + bars * this.barDur, phase: mod(k, bars), hush, wasStopped, isNew, chunks: [], hits: [], ...meta };
     if (!isNew) this.stopTrack(track);
     const g = this.loopBus.gain;
     g.cancelScheduledValues(0); g.setValueAtTime(1, now);
@@ -166,22 +168,81 @@ export class Engine {
     if (silent) return;
     if (r.wasStopped) this.stop(); else if (!r.isNew) this.startTrack(r.track, 0);
   }
-  hit(i) {
+  /* ---------- 악기 연주 ---------- */
+  noteOn(inst, m, { voice, grp } = {}) {
     if (this.ctx.state !== 'running') this.ctx.resume();
-    const s = this.ctx.createBufferSource(); s.buffer = this.padBuf[i]; s.connect(this.master); s.start();
+    const nt = this.bank.note(inst, m); if (!nt) return null;
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = nt.buf; g.gain.value = LIVE;
+    if (nt.le) { s.loop = true; s.loopStart = nt.ls / this.sr; s.loopEnd = nt.le / this.sr; }
+    s.connect(g).connect(this.master); s.start();
+    const h = { inst, m, s, g, on: this.ctx.currentTime };
+    if (voice != null) { const k = inst + voice; if (this.voices[k]) this.fade(this.voices[k], .03, 0); this.voices[k] = h; }
     const r = this.rec, t = this.heardNow;
-    if (r?.kind === 'drum' && t > r.start - .2 && t < r.end) r.hits.push({ i, t: t - r.start });
-  }
-  drumMix(r) {
-    const n = r.bars * this.barFrames, out = new Float32Array(n), seen = new Set(), step = this.barFrames / 8;
-    for (const h of r.hits) {
-      let f = h.t * this.sr;
-      if (this.quantize) f = Math.round(f / step) * step;
-      f = mod(Math.round(f), n);
-      const key = h.i + ':' + f; if (seen.has(key)) continue; seen.add(key);
-      const d = this.pads[h.i]; for (let j = 0; j < d.length; j++) out[(f + j) % n] += d[j] * .8;
+    if (r && r.kind !== 'mic' && t > r.start - .12 && t < r.end) {
+      h.ev = { inst, m, t: t - r.start, dur: null, grp };
+      if (grp && grp.t == null) grp.t = h.ev.t;
+      r.hits.push(h.ev);
     }
+    return h;
+  }
+  noteOff(h) { const I = h && INST[h.inst]; if (I?.release && !h.off) { h.off = true; this.fade(h, I.release, I.min || 0); } }
+  fade(h, rel, min) {
+    if (h.gone) return; if (rel < .05) h.gone = true;
+    const now = this.ctx.currentTime, at = Math.max(now, h.on + min);
+    h.g.gain.cancelScheduledValues(now); h.g.gain.setValueAtTime(LIVE, now); h.g.gain.setTargetAtTime(0, at, rel / 3);
+    try { h.s.stop(at + rel * 1.6); } catch {}
+    if (h.ev && h.ev.dur == null) h.ev.dur = at - h.on;
+  }
+  padMix(r) {
+    const n = r.bars * this.barFrames, out = new Float32Array(n), seen = new Set(), step = this.barFrames / 8 / this.sr;
+    const snap = t => Math.round(t / step) * step;
+    for (const h of r.hits) {
+      const I = INST[h.inst], nt = this.bank.note(h.inst, h.m); if (!nt) continue;
+      let t = h.t;
+      // 쓸어 친 줄은 첫 줄을 박자에 맞추고 나머지는 간격을 지킨다
+      if (r.quant ?? this.quantize) t = h.grp?.t != null && h.t - h.grp.t < .25 ? h.t + snap(h.grp.t) - h.grp.t : snap(t);
+      const f = mod(Math.round(t * this.sr), n), key = h.m + ':' + f;
+      if (seen.has(key)) continue; seen.add(key);
+      const d = nt.data, rel = Math.round((h.dur != null ? I.release || .03 : I.release || .03) * this.sr);
+      const len = h.dur != null ? Math.round(h.dur * this.sr) : I.hold ? Math.max(0, n - Math.round(h.t * this.sr)) : Infinity;
+      for (let j = 0; j < len + rel; j++) {
+        let i = j;
+        if (nt.le) { if (i >= nt.le) i = nt.ls + (i - nt.ls) % (nt.le - nt.ls); } else if (i >= d.length) break;
+        const e = j > len ? 1 - (j - len) / rel : 1;
+        out[(f + j) % n] += d[i] * e * e * LIVE;
+      }
+    }
+    const pk = peak(out); if (pk > .98) for (let i = 0; i < n; i++) out[i] *= .98 / pk;
     return out;
+  }
+  mixOf(r) { return r.kind === 'mic' ? this.micMix(r) : this.padMix(r); }
+
+  /* ---------- 드럼 머신: pattern = {미디번호: [칸 번호(한 마디 16칸)]} ---------- */
+  patternMix(pattern, bars) {
+    const hits = [], st = this.barDur / 16;
+    for (const m in pattern) for (const i of pattern[m]) if (i < bars * 16) hits.push({ inst: 'drum', m: +m, t: i * st, dur: null });
+    return this.padMix({ bars, hits, quant: false });
+  }
+  setPreview(pattern, bars, hide) {
+    if (this.pv) this.stopTrack(this.pv);
+    if (hide) this.stopTrack(hide);
+    this.pv ||= { volume: .9, muted: false, fx: 'none', phase: 0 };
+    Object.assign(this.pv, { data: this.patternMix(pattern, bars), buffer: null, hide });
+    this.startTrack(this.pv, 0);
+  }
+  endPreview() {
+    const p = this.pv; if (!p) return; this.pv = null; this.stopTrack(p);
+    if (p.hide && this.tracks.includes(p.hide) && !(p.hide.srcs || []).length) this.startTrack(p.hide, 0);
+  }
+  addPattern(t, pattern, bars) {
+    const isNew = !this.tracks.includes(t), prev = isNew ? null : pick(t), data = this.patternMix(pattern, bars);
+    if (this.pv) this.pv.hide = null; this.endPreview();
+    this.stopTrack(t);
+    Object.assign(t, { data, bars, phase: 0, kind: 'inst', inst: 'drum', mode: 'machine', pattern, buffer: null, peaks: peaksOf(data) });
+    if (isNew) this.tracks.push(t);
+    if (this.playing) this.startTrack(t, 0); else this.begin(this.ctx.currentTime + .1, 0);
+    this.onRecorded({ track: t, prev, isNew });
   }
   micMix(r) {
     const n = r.bars * this.barFrames, from = Math.round((r.start + this.latency) * this.sr), p = Math.round(PRE * this.sr);
@@ -194,7 +255,7 @@ export class Engine {
   }
   // 녹음이 끝나는 순간 첫 박이 비지 않도록, 앞부분을 먼저 예약해 둔다
   handOff(r) {
-    const d = r.kind === 'drum' ? this.drumMix(r) : this.micMix(r);
+    const d = this.mixOf(r);
     const dur = Math.min(this.latency + .5, (r.end - r.start) * .7);
     r.track.muted = false; this.setMix(r.track);
     const s = this.source(r.track, this.toBuffer(d.subarray(0, Math.ceil((dur + .05) * this.sr)).slice()), r.end, 0, false, 0);
@@ -203,15 +264,15 @@ export class Engine {
   }
   finish(r) {
     this.rec = null; this.unhush();
-    const data = r.kind === 'drum' ? this.drumMix(r) : this.micMix(r);
-    const silent = r.kind === 'drum' ? !r.hits.length : r.peak < .012;
-    const t = r.track, prev = r.isNew ? null : { data: t.data, bars: t.bars, phase: t.phase, kind: t.kind, peaks: t.peaks };
+    const data = this.mixOf(r);
+    const silent = r.kind === 'mic' ? r.peak < .012 : !r.hits.length;
+    const t = r.track, prev = r.isNew ? null : pick(t);
     if (silent) {
       this.stopTrack(t);
       if (!r.isNew) this.startTrack(t, 0); else if (!this.tracks.length) this.stop();
       return this.onRecorded({ silent: true, track: t, kind: r.kind });
     }
-    Object.assign(t, { data, bars: r.bars, phase: r.phase, kind: r.kind, buffer: null, peaks: peaksOf(data) });
+    Object.assign(t, { data, bars: r.bars, phase: r.phase, kind: r.kind, inst: r.inst, mode: r.mode, pattern: null, buffer: null, peaks: peaksOf(data) });
     if (r.isNew) this.tracks.push(t);
     const at = r.end + r.head;
     this.startTrack(t, at, .01);
@@ -269,6 +330,7 @@ export class Engine {
     return (await o.startRendering()).getChannelData(0).slice();
   }
 }
+const pick = t => Object.fromEntries(META.map(k => [k, t[k]]));
 function setupLimiter(l) { l.threshold.value = -8; l.ratio.value = 12; l.knee.value = 6; l.attack.value = .003; l.release.value = .18; }
 const wait = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
 const peak = d => { let p = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > p) p = a; } return p; };
