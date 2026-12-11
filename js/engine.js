@@ -1,11 +1,13 @@
-import { buildFx } from './sounds.js?v=6';
-import { INST, Bank } from './instruments.js?v=6';
+import { buildFx } from './sounds.js?v=7';
+import { INST, Bank } from './instruments.js?v=7';
 
 const PRE = 0.05;              // 고리 이음매를 부드럽게 잇는 길이(초)
 const ua = navigator.userAgent;
 export const defaultLatency = /Android/.test(ua) ? .16 : /iPad|iPhone/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? .07 : .09;
 const META = ['data', 'bars', 'phase', 'kind', 'peaks', 'inst', 'mode', 'pattern'];
 const LIVE = .8;               // 누를 때 나는 소리의 크기
+// 노래 코드: 한 마디에 하나씩 되풀이한다
+export const PROGS = ['C-G-Am-F', 'C-Am-F-G', 'Am-F-C-G'];
 const mod = (a, b) => ((a % b) + b) % b;
 
 export class Engine {
@@ -15,7 +17,7 @@ export class Engine {
     this.loopBus = c.createGain();
     this.master = c.createGain(); this.master.gain.value = .8;
     this.limiter = c.createDynamicsCompressor();
-    Object.assign(this, { tracks: [], bpm: 90, t0: null, nextBeat: 0, metronome: true, headphones: false, quantize: true, latency: defaultLatency, rec: null, level: 0 });
+    Object.assign(this, { tracks: [], bpm: 90, prog: '', t0: null, nextBeat: 0, metronome: true, headphones: false, quantize: true, latency: defaultLatency, rec: null, level: 0 });
     setupLimiter(this.limiter);
     this.loopBus.connect(this.master).connect(this.limiter).connect(c.destination);
     this.clickBus = c.createGain(); this.clickBus.connect(c.destination);
@@ -29,8 +31,18 @@ export class Engine {
   get playing() { return this.t0 != null; }
   get outLat() { return this.ctx.outputLatency || this.ctx.baseLatency || 0; }
   get heardNow() { return this.ctx.currentTime - this.outLat; }
+  // 지금 몇 번째 코드인가. 예비 박 동안은 곧 시작할 코드를 알려 준다
+  get chordIndex() {
+    if (!this.prog || !this.playing) return -1;
+    const r = this.rec; let t = this.heardNow;
+    if (r && t < r.start && t > r.start - this.barDur - .02) t = r.start;
+    return mod(Math.max(0, Math.floor((t - this.t0) / this.barDur + .02)), 4);
+  }
+  // 아이패드가 무음이어도 소리가 나게 한다(지원하는 기기에서)
+  session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
   toBuffer(d) { const b = this.ctx.createBuffer(1, d.length, this.sr); b.copyToChannel(d, 0); return b; }
   async wake() {
+    if (!this.mic?.active) this.session('playback');
     if (this.ctx.state !== 'running') await this.ctx.resume();
     this.worklet ||= this.ctx.audioWorklet.addModule(new URL('./recorder-worklet.js', import.meta.url));
     try { await this.worklet; } catch (e) { this.worklet = null; throw e; }
@@ -108,6 +120,7 @@ export class Engine {
     if (this.mic?.active) return;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('nomic');
     this.closeMic();
+    this.session('play-and-record');
     const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     if (this.mic?.active) { st.getTracks().forEach(t => t.stop()); return; }
     this.mic = st;
@@ -119,7 +132,7 @@ export class Engine {
       if (keep) { keep.chunks.push({ frame: m.frame, d }); keep.last = m.frame + d.length; }
     });
   }
-  closeMic() { this.mic?.getTracks().forEach(t => t.stop()); this.mic = null; this.micNode?.stop(); this.micNode = null; this.level = 0; }
+  closeMic() { this.mic?.getTracks().forEach(t => t.stop()); this.mic = null; this.micNode?.stop(); this.micNode = null; this.level = 0; this.session('playback'); }
   tap(src, channels, cb) {
     const n = new AudioWorkletNode(this.ctx, 'tap', { numberOfInputs: 1, numberOfOutputs: 1, processorOptions: { channels } });
     const z = this.ctx.createGain(); z.gain.value = 0;

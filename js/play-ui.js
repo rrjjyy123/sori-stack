@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타 코드, 드럼 세트, 드럼 머신
-import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=6';
+import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=7';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const el = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
@@ -28,6 +28,17 @@ export class PlayUI {
     const I = INST[this.inst]; this.root.className = 'playarea ui-' + I.ui + (I.look ? ' look-' + I.look : '') + (this.names ? '' : ' nonames');
     const f = I.ui === 'keys' ? 'keys' : I.ui === 'drum' ? (this.mode === 'machine' ? 'machine' : 'kit') : this.mode === 'chords' ? 'chords' : 'frets';
     this.root.replaceChildren(...[this[f](I)].flat());
+    this.reguide();
+  }
+
+  // 지금 코드에 어울리는 음을 밝힌다. 다른 음도 그대로 칠 수 있다
+  guide(chord) {
+    if (chord === this.guided) return; this.guided = chord;
+    if (!this.inst || this.inst === 'drum') return;
+    const [, r, t] = /^([A-G][#♭]?)(.*)$/.exec(chord || '') || [], at = ROOTS.indexOf(r);
+    const pcs = at < 0 ? [] : [0, t === 'm' ? 3 : 4, 7].map(x => (at + x) % 12);
+    this.root.querySelectorAll('.keys [data-n], .fstr [data-n]').forEach(b => b.classList.toggle('fit', pcs.includes(b.dataset.n % 12)));
+    this.root.querySelectorAll('[data-slot]').forEach(b => b.classList.toggle('now', !!chord && this.slots[b.dataset.slot] === chord));
   }
 
   /* ---------- 손가락 입력 ---------- */
@@ -76,9 +87,11 @@ export class PlayUI {
   }
   // 다른 코드를 누르면 고른 큰 버튼이 그 코드로 바뀌고 소리가 난다
   setSlot(c) { this.slots[this.slot] = c; saveSlots(this.slots); this.playSlot(this.slot); }
+  reguide() { const c = this.guided; this.guided = null; this.guide(c); }
   syncChords() {
     this.root.querySelectorAll('[data-slot]').forEach(b => { const k = +b.dataset.slot; b.textContent = this.slots[k]; b.setAttribute('aria-pressed', k === this.slot); });
     this.root.querySelectorAll('[data-chord]').forEach(b => b.setAttribute('aria-pressed', b.dataset.chord === this.chord));
+    this.reguide();
     const h = this.root.querySelector('.chint b'); if (h) h.textContent = this.chord;
   }
   key(i) { if (this.inst === 'drum' && this.mode === 'machine') return; if (this.mode === 'chords') { if (i < 6) this.playSlot(i); return; } const n = this.root.querySelectorAll('[data-n]')[i]; if (n) this.tap(n); }

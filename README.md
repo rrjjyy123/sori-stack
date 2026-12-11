@@ -18,7 +18,7 @@ python -m http.server 5197
 
 `main`에 푸시하면 GitHub Pages에 반영됩니다.
 
-고친 뒤에는 `index.html`과 `js/`의 `?v=숫자`를 함께 올려야 쓰던 기기에도 바로 반영됩니다.
+고친 뒤에는 `index.html`, `js/`의 `?v=숫자`와 `sw.js`의 `V`를 같은 숫자로 올려야 쓰던 기기에도 바로 반영됩니다. 소리 파일을 바꾸면 `sw.js`의 `SND` 번호도 올립니다.
 
 ## 출처
 

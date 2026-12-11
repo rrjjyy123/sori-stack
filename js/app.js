@@ -1,9 +1,10 @@
-import { Engine, peaksOf, defaultLatency } from './engine.js?v=6';
-import { FX } from './sounds.js?v=6';
-import { INST } from './instruments.js?v=6';
-import { PlayUI } from './play-ui.js?v=6';
-import { encodeWav } from './wav.js?v=6';
-import * as store from './store.js?v=6';
+import { Engine, PROGS, peaksOf, defaultLatency } from './engine.js?v=7';
+import { FX } from './sounds.js?v=7';
+import { INST } from './instruments.js?v=7';
+import { PlayUI } from './play-ui.js?v=7';
+import { encodeWav } from './wav.js?v=7';
+import { pack, unpack } from './workfile.js?v=7';
+import * as store from './store.js?v=7';
 
 const $ = s => document.querySelector(s);
 const E = new Engine();
@@ -35,24 +36,34 @@ function hideToast() { $('#toast').hidden = true; toastUndo = null; }
 $('#toast button').onclick = () => { const u = toastUndo; hideToast(); u?.(); };
 
 /* ---------- 이 기기에 자동 저장 ---------- */
-let saveT, restored = false;
+let saveT, restored = false, cur = { id: store.newId(), name: '작품 1' }, saving = Promise.resolve();
+const snap = () => ({ bpm: E.bpm, sr: E.sr, prog: E.prog, tracks: E.tracks.map(({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx }) => ({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx })) });
 function persist() {
   if (!restored) return;
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    const tracks = E.tracks.map(({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx }) => ({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx }));
-    store.save({ bpm: E.bpm, sr: E.sr, tracks }).catch(() => toast('자동 저장을 못 했어요. 작품을 파일로 저장해 두세요.'));
-  }, 400);
+  clearTimeout(saveT); saveT = setTimeout(flush, 400);
+}
+// 미뤄 둔 저장을 지금 끝낸다. 작품을 바꾸기 전에 꼭 기다린다
+function flush() {
+  if (saveT == null) return saving;
+  clearTimeout(saveT); saveT = null;
+  const { id, name } = cur, p = snap();
+  return saving = saving.then(() => store.saveWork(id, name, p, true)).then(() => true, e => { console.warn(e); saveT ??= 0; toast('자동 저장을 못 했어요. 작품을 파일로 저장해 두세요.'); return false; });
 }
 function changed() { render(); persist(); }
+function clearTracks() {
+  E.stop(); hideToast();                       // 되돌리기가 다른 작품에 섞이지 않게 지운다
+  for (const t of E.tracks.slice()) { E.remove(t); t.fxNode?.dispose(); t.gain?.disconnect(); }
+}
+async function putProject(p) {
+  clearTracks();
+  E.bpm = p?.bpm || 90; E.prog = PROGS.includes(p?.prog) ? p.prog : '';
+  for (const t of p?.tracks || []) { t.data = await E.fit(t.data, p.sr, t.bars); t.peaks = peaksOf(t.data); E.tracks.push(t); }
+}
 async function restore() {
   try {
-    const p = await store.load();
-    if (p) {
-      E.bpm = p.bpm;
-      for (const t of p.tracks) { t.data = await E.fit(t.data, p.sr, t.bars); t.peaks = peaksOf(t.data); E.tracks.push(t); }
-    }
-  } catch (e) { console.warn(e); toast('저장된 소리를 불러오지 못했어요.'); }
+    const w = await store.list(), m = w.list.find(x => x.id === w.cur) || w.list.at(-1);
+    if (m) { await putProject(await store.loadWork(m.id)); cur = { id: m.id, name: m.name }; }
+  } catch (e) { console.warn(e); clearTracks(); toast('저장된 소리를 불러오지 못했어요.'); cur = { id: store.newId(), name: '새 작품' }; }
   restored = true; render();
 }
 function newTrack() {
@@ -74,7 +85,7 @@ function render() {
   $('#empty').hidden = has; $('#reset').hidden = !has;
   $('#bpm b').textContent = E.bpm; $('#tempo').classList.toggle('lock', has);
   $('#metro').setAttribute('aria-pressed', E.metronome);
-  showPlay();
+  showPlay(); showProg();
   add.disabled = E.tracks.length >= MAX;
   add.innerHTML = add.disabled ? '8개를 모두 쌓았어요' : ico('plus') + (has ? '한 겹 더 쌓기' : '소리 쌓기');
   $('#tracks').replaceChildren(...E.tracks.map(row));
@@ -129,6 +140,97 @@ $('#reset').onclick = () => {
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => document.body.append($('#toast'))));
 
+/* ---------- 노래 코드 ---------- */
+let chips = [];
+function showProg() {
+  const list = E.prog ? E.prog.split('-') : [], html = list.map(c => `<i>${c}</i>`).join(''), p = $('#prog'), r = $('#recProg');
+  p.innerHTML = list.length ? html : ico('note') + '노래 코드 고르기';
+  p.setAttribute('aria-label', '노래 코드 ' + (list.length ? list.join(', ') : '고르기'));
+  p.classList.toggle('none', !list.length);
+  r.innerHTML = html; r.hidden = !list.length;
+  lastChip = null; chips = [p, r].map(x => [...x.querySelectorAll('i')]);
+}
+let lastChip = null;
+function showChord() {
+  const i = E.chordIndex;
+  if (i !== lastChip) { lastChip = i; chips.forEach(x => x.forEach((e, k) => e.classList.toggle('on', k === i))); }
+  PU.guide(E.prog ? E.prog.split('-')[Math.max(0, i)] : '');
+}
+$('#progList').innerHTML = ['', ...PROGS].map(v => `<button class="choice" data-v="${v}">${v ? `<span class="prog">${v.split('-').map(c => `<i>${c}</i>`).join('')}</span>` : '<b>자유롭게</b><span>코드를 정하지 않고 마음대로 쌓아요.</span>'}</button>`).join('');
+$('#prog').onclick = () => { $('#progList').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === E.prog)); $('#dlgProg').showModal(); };
+$('#progList').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  E.prog = b.dataset.v; lastChip = null; if (E.prog) R.bars = 4; // 코드 네 개에 맞게 네 마디로
+  $('#dlgProg').close(); changed();
+};
+
+/* ---------- 내 작품 ---------- */
+const busy = () => { if (!E.rec && !E.show) return false; toast(E.show ? '공연 녹음을 먼저 끝내 주세요.' : '녹음을 먼저 끝내 주세요.'); return true; };
+let switching = false;
+// 작품을 바꾸는 일은 한 번에 하나씩만 한다
+const swap = f => guardMsg(async (...a) => { if (switching || busy()) return; switching = true; try { await f(...a); } finally { switching = false; } });
+const guardMsg = f => async (...a) => { try { await f(...a); } catch (e) { console.error(e); toast('작품을 바꾸지 못했어요. 다시 해 보세요.'); } };
+async function keep() { if (await flush() === false) throw new Error('save'); }
+async function openWork(m) {
+  if (m.id === cur.id) return $('#dlgWorks').close();
+  await keep();
+  const p = await store.loadWork(m.id); if (!p) throw new Error('nowork');
+  restored = false;
+  try { await putProject(p); cur = { id: m.id, name: m.name }; await store.setCur(m.id); } finally { restored = true; render(); }
+  $('#dlgWorks').close(); toast(`${m.name} 작품을 열었어요.`);
+}
+const freeName = list => { let n = 1; while (list.some(x => x.name === '작품 ' + n)) n++; return '작품 ' + n; };
+function blank(list) { clearTracks(); E.prog = ''; cur = { id: store.newId(), name: freeName(list) }; render(); }
+$('#workNew').onclick = swap(async () => {
+  if (E.tracks.length) { await keep(); blank((await store.list()).list); }
+  $('#dlgWorks').close(); toast('새 작품이에요. 소리를 쌓아 보세요.');
+});
+async function showWorks() {
+  const { list } = await store.list(), box = $('#workList');
+  const rows = list.slice().sort((a, b) => b.at - a.at).map(m => {
+    const el = document.createElement('div'), now = m.id === cur.id, d = new Date(m.at);
+    el.className = 'work' + (now ? ' now' : '');
+    el.innerHTML = `<button class="wopen"><span class="dots">${Array.from({ length: 4 }, (_, i) => `<i style="background:${COLORS.includes(m.colors[i]) ? m.colors[i] : 'transparent'}"></i>`).join('')}</span><span><b></b><small></small></span></button><button class="icon wpen">${ico('pen')}</button><button class="icon wout">${ico('save')}</button><button class="icon wdel">${ico('trash')}</button>`;
+    el.querySelector('b').textContent = m.name;
+    el.querySelector('small').textContent = `${now ? '지금 작품, ' : ''}소리 ${m.n}개, ${d.getMonth() + 1}월 ${d.getDate()}일`;
+    for (const [c, l] of [['wopen', '열기'], ['wpen', '이름 바꾸기'], ['wout', '파일로 내보내기'], ['wdel', '지우기']]) el.querySelector('.' + c).setAttribute('aria-label', `${m.name} ${l}`);
+    el.querySelector('.wopen').onclick = swap(() => openWork(m));
+    el.querySelector('.wpen').onclick = () => { naming = m; $('#nameIn').value = m.name; $('#dlgName').showModal(); $('#nameIn').select(); };
+    el.querySelector('.wout').onclick = swap(async () => {
+      const p = await store.loadWork(m.id), a = document.createElement('a'), u = URL.createObjectURL(pack(m.name, p));
+      a.href = u; a.download = clean(m.name) + '.sori'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+      toast('작품 파일을 내보냈어요.');
+    });
+    el.querySelector('.wdel').onclick = swap(async () => {
+      const p = await store.loadWork(m.id);
+      if (now) { clearTimeout(saveT); saveT = null; }
+      await store.removeWork(m.id);
+      const left = (await store.list()).list;
+      if (now) blank(left);
+      await showWorks();
+      toast(`${m.name} 작품을 지웠어요.`, async () => { try { await store.saveWork(m.id, m.name, p, false); if ($('#dlgWorks').open) showWorks(); } catch { toast('되돌리지 못했어요.'); } });
+    });
+    return el;
+  });
+  box.replaceChildren(...rows);
+  if (!rows.length) box.innerHTML = '<p class="loading">아직 저장한 작품이 없어요.</p>';
+}
+let naming = null;
+$('#openWorks').onclick = swap(async () => { await keep(); await showWorks(); $('#dlgWorks').showModal(); });
+$('#nameForm').onsubmit = async e => {
+  e.preventDefault(); const n = $('#nameIn').value.trim(); if (!n || !naming) return;
+  const m = naming; $('#dlgName').close();
+  try { await store.rename(m.id, n); if (m.id === cur.id) cur.name = n; await showWorks(); } catch { toast('이름을 바꾸지 못했어요.'); }
+};
+$('#workIn').onclick = () => $('#workFile').click();
+$('#workFile').onchange = swap(async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let w; try { w = await unpack(f, COLORS); } catch { return toast('소리쌓기 작품 파일이 아니에요.'); }
+  await keep();
+  const id = store.newId(); await store.saveWork(id, w.name, w.p, false);
+  await openWork({ id, name: w.name });
+});
+
 /* ---------- 녹음 창 ---------- */
 const R = { track: null, kind: 'mic', bars: 2, inst: 'drum', mode: 'kit' }, recDlg = $('#rec');
 const PU = new PlayUI($('#pads'), E);
@@ -145,7 +247,11 @@ function openRec(t) {
   phase('setup'); recDlg.showModal(); setKind(R.kind); press($('#bars'), R.bars);
   E.wake().catch(() => {});
 }
+function calAsked() { st.calAsked = true; $('#calTip').hidden = true; store.setSettings({ calAsked: true }); }
+$('#calSkip').onclick = calAsked;
+$('#calGo').onclick = () => { calAsked(); recDlg.close(); $('#openSet').click(); };
 function phase(p) {
+  if (p === 'wait' && R.kind === 'mic' && !$('#calTip').hidden) calAsked();
   if (recDlg.dataset.phase !== p) recDlg.dataset.phase = p;
   if (p === 'setup') { setText($('#recNum'), '녹음'); $('#ring').style.strokeDasharray = '0 100'; }
 }
@@ -161,6 +267,7 @@ async function setKind(k) {
     await E.openMic();
     if (R.kind !== 'mic' || E.rec) return;
     ready(); setText($('#recMsg'), '소리를 내면 아래 막대가 움직여요.');
+    $('#calTip').hidden = st.calAsked || st.latency != null;
   } catch {
     if (R.kind === 'mic') setText($('#recMsg'), '마이크를 쓸 수 없어요. 주소창에서 마이크를 허용하거나 악기를 골라 주세요.');
   }
@@ -222,12 +329,14 @@ $('#recBtn').onclick = async () => {
 $('#recCancel').onclick = () => { E.cancelRec(); phase('setup'); setKind(R.kind); };
 recDlg.addEventListener('cancel', e => { if (E.rec) { e.preventDefault(); $('#recCancel').click(); } });
 recDlg.addEventListener('close', () => { if (recDlg.open) return; stopListen(); PU.hide(); if (E.rec) E.cancelRec(); });
+let asked = false;
 E.onRecorded = r => {
   if (r.silent) {
     phase('setup');
     return setText($('#recMsg'), r.kind === 'mic' ? '소리가 거의 안 들어왔어요. 마이크에 가까이 대고 다시 해 보세요.' : '악기를 누르지 않았어요. 다시 해 보세요.');
   }
   recDlg.close(); changed();
+  if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); } // 브라우저에 작품을 지우지 말아 달라고 부탁한다
   const t = r.track;
   toast(`${t.name} 완성!`, () => {
     if (r.isNew) { E.remove(t); if (!E.tracks.length) E.stop(); } else E.swapData(t, r.prev);
@@ -245,6 +354,7 @@ let file = null, fileUrl;
 $('#openSave').onclick = () => {
   if (E.show) return endShow();
   if (!E.tracks.length) return toast('소리를 먼저 쌓아 주세요.');
+  $('#saveName').value = /^작품 \d+$/.test(cur.name) ? '' : cur.name;
   $('#saveMenu').hidden = false; $('#saveDone').hidden = true; $('#dlgSave').showModal();
 };
 $('#saveMix').onclick = guard(async () => {
@@ -269,7 +379,8 @@ function done(chs) {
   $('#saveAudio').src = fileUrl; $('#saveMenu').hidden = true; $('#saveDone').hidden = false;
   $('#saveShare').hidden = !navigator.canShare?.({ files: [new File([file], 'a.wav', { type: 'audio/wav' })] });
 }
-const fname = () => ($('#saveName').value.trim().replace(/[\\/:*?"<>|]/g, '') || '소리쌓기 ' + new Date().toLocaleDateString('sv')) + '.wav';
+const clean = n => n.trim().replace(/[\\/:*?"<>|]/g, '') || '소리쌓기 ' + new Date().toLocaleDateString('sv');
+const fname = () => clean($('#saveName').value) + '.wav';
 $('#saveDown').onclick = () => { const a = document.createElement('a'); a.href = fileUrl; a.download = fname(); a.click(); toast('파일로 저장했어요.'); };
 $('#saveShare').onclick = () => navigator.share({ files: [new File([file], fname(), { type: 'audio/wav' })] }).catch(() => {});
 $('#dlgSave').addEventListener('close', () => $('#saveAudio').pause());
@@ -292,8 +403,11 @@ $('#calib').onclick = async () => {
 };
 $('#dlgSet').addEventListener('close', () => { E.calib = null; });
 $('#openHelp').onclick = () => $('#dlgHelp').showModal();
+let cut = false;
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return;
+  if (!document.hidden) { if (cut) { cut = false; toast('다른 화면으로 나가서 녹음이 멈췄어요. 다시 녹음해 주세요.'); } return; }
+  if (E.rec) cut = true;
+  flush();
   if (E.show) endShow(); else if (E.playing) E.stop();
   if (recDlg.open) recDlg.close();
   E.closeMic();
@@ -338,6 +452,7 @@ function frame() {
     setText($('#showTime'), `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
     if (s >= 300) endShow();
   }
+  showChord();
   if (!recDlg.open) return;
   if (PU.inst === 'drum' && R.mode === 'machine') PU.playhead(pos == null || pos < 0 ? -1 : Math.floor(pos / E.barDur * 16) % (R.bars * 16));
   E.level *= .96;
@@ -357,3 +472,13 @@ function frame() {
 frame();
 restore().then(() => { if (!st.helped) { store.setSettings({ helped: true }); $('#dlgHelp').showModal(); } });
 if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__E = E; // 시험용
+
+/* ---------- 인터넷 없이도 열리게 ---------- */
+if ('serviceWorker' in navigator && !window.__E) addEventListener('load', async () => {
+  try {
+    await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const reg = await navigator.serviceWorker.ready;
+    // 첫 화면이 뜬 뒤 악기 소리를 조용히 받아 둔다
+    if (!navigator.connection?.saveData) setTimeout(() => reg.active?.postMessage({ sounds: Object.entries(INST).flatMap(([k, I]) => I.files.map(m => `sounds/${k}/${m}.mp3`)) }), 3000);
+  } catch (e) { console.warn(e); }
+});
