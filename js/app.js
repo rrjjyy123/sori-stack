@@ -288,7 +288,7 @@ function frame() {
   const pos = E.playing ? E.heardNow - E.t0 : null, r = E.rec;
   wheel(pos);
   let bt = -1;
-  if (pos != null) { const b = Math.floor(pos / E.beatDur + .02); if (b >= -4) bt = (b + 4) % 4; }
+  if (pos != null) { const b = Math.floor(pos / E.beatDur + .02); bt = ((b % 4) + 4) % 4; }
   if (bt !== lastBeat) { lastBeat = bt; beatsEls.forEach(x => x.forEach((e, i) => e.classList.toggle('on', i === bt))); }
   if (E.show) {
     const s = Math.max(0, Math.floor(E.ctx.currentTime - E.show.at));
@@ -300,7 +300,7 @@ function frame() {
   $('#meter').style.transform = `scaleX(${Math.min(1, Math.sqrt(E.level) * 1.1)})`;
   if (!r) return;
   const left = r.start - E.heardNow;
-  if (left > E.barDur - .02) { phase('wait'); setText($('#recNum'), '준비'); setText($('#recMsg'), '곧 시작해요.'); }
+  if (left > E.barDur - .02) { phase('wait'); setText($('#recNum'), '준비'); setText($('#recMsg'), left > E.barDur * 2 ? '첫 마디로 돌아오면 시작해요.' : '곧 시작해요.'); }
   else if (left > .02) { phase('count'); setText($('#recNum'), String(Math.max(1, Math.min(4, Math.ceil((left - .02) / E.beatDur))))); setText($('#recMsg'), '준비하세요.'); }
   else {
     phase('rec');

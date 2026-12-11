@@ -140,7 +140,13 @@ export class Engine {
     const now = this.ctx.currentTime, wasStopped = !this.playing, hush = kind === 'mic' && !this.headphones;
     let start;
     if (wasStopped) start = now + .25 + this.barDur;
-    else start = this.t0 + (Math.ceil((now + .05 - this.t0) / this.barDur) + 1) * this.barDur;
+    else {
+      // 예비 박 한 마디 뒤, 다른 소리와 같은 첫 마디에서 시작하도록 기다린다
+      let k = Math.ceil((now + .05 - this.t0) / this.barDur) + 1;
+      if (this.tracks.some(t => t !== track)) k = Math.ceil(k / bars) * bars;
+      else { this.t0 += k * this.barDur; this.nextBeat -= k * 4; k = 0; } // 혼자면 지금 시작하는 곳이 처음
+      start = this.t0 + k * this.barDur;
+    }
     const t0 = wasStopped ? start : this.t0;
     const k = Math.round((start - t0) / this.barDur);
     const isNew = !this.tracks.includes(track);
