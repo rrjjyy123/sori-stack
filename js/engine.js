@@ -1,5 +1,5 @@
-import { buildFx } from './sounds.js?v=3';
-import { INST, Bank } from './instruments.js?v=3';
+import { buildFx } from './sounds.js?v=4';
+import { INST, Bank } from './instruments.js?v=4';
 
 const PRE = 0.05;              // 고리 이음매를 부드럽게 잇는 길이(초)
 const ua = navigator.userAgent;
@@ -169,23 +169,28 @@ export class Engine {
     if (r.wasStopped) this.stop(); else if (!r.isNew) this.startTrack(r.track, 0);
   }
   /* ---------- 악기 연주 ---------- */
-  noteOn(inst, m, { voice, grp } = {}) {
+  noteOn(inst, m, { voice, grp, delay = 0, legato = false } = {}) {
     if (this.ctx.state !== 'running') this.ctx.resume();
     const nt = this.bank.note(inst, m); if (!nt) return null;
     const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
     s.buffer = nt.buf; g.gain.value = LIVE;
     if (nt.le) { s.loop = true; s.loopStart = nt.ls / this.sr; s.loopEnd = nt.le / this.sr; }
-    s.connect(g).connect(this.master); s.start();
-    const h = { inst, m, s, g, on: this.ctx.currentTime };
+    s.connect(g).connect(this.master);
+    const at = this.ctx.currentTime + delay;
+    if (legato && nt.le) {                 // 손가락을 미끄러뜨리면 다시 켜지 않고 이어서 낸다
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(LIVE, at + .05); s.start(at, nt.ls / this.sr);
+    } else s.start(at);
+    const h = { inst, m, s, g, on: at };
     if (voice != null) { const k = inst + voice; if (this.voices[k]) this.fade(this.voices[k], .03, 0); this.voices[k] = h; }
-    const r = this.rec, t = this.heardNow;
+    const r = this.rec, t = this.heardNow + delay;
     if (r && r.kind !== 'mic' && t > r.start - .12 && t < r.end) {
-      h.ev = { inst, m, t: t - r.start, dur: null, grp };
+      h.ev = { inst, m, t: t - r.start, dur: null, grp, leg: legato && !!nt.le };
       if (grp && grp.t == null) grp.t = h.ev.t;
       r.hits.push(h.ev);
     }
     return h;
   }
+  cutVoice(inst, v) { const h = this.voices[inst + v]; if (h) { this.fade(h, .04, 0); delete this.voices[inst + v]; } }
   noteOff(h) { const I = h && INST[h.inst]; if (I?.release && !h.off) { h.off = true; this.fade(h, I.release, I.min || 0); } }
   fade(h, rel, min) {
     if (h.gone) return; if (rel < .05) h.gone = true;
@@ -207,9 +212,9 @@ export class Engine {
       const d = nt.data, rel = Math.round((h.dur != null ? I.release || .03 : I.release || .03) * this.sr);
       const len = h.dur != null ? Math.round(h.dur * this.sr) : I.hold ? Math.max(0, n - Math.round(h.t * this.sr)) : Infinity;
       for (let j = 0; j < len + rel; j++) {
-        let i = j;
+        let i = h.leg ? j + nt.ls : j;
         if (nt.le) { if (i >= nt.le) i = nt.ls + (i - nt.ls) % (nt.le - nt.ls); } else if (i >= d.length) break;
-        const e = j > len ? 1 - (j - len) / rel : 1;
+        const e = (j > len ? 1 - (j - len) / rel : 1) * (h.leg && j < .05 * this.sr ? Math.sqrt(j / (.05 * this.sr)) : 1);
         out[(f + j) % n] += d[i] * e * e * LIVE;
       }
     }

@@ -1,13 +1,14 @@
-// 악기 목록과 음원(FluidR3 GM, Frank Wen, CC BY 3.0). 음은 미디 번호로 적는다(60 = 가온 도).
+// 악기 목록과 음원. 기타·베이스·바이올린은 tonejs-instruments(CC BY 3.0), 나머지는 FluidR3 GM(Frank Wen, CC BY 3.0).
+// 음은 미디 번호로 적는다(60 = 가온 도).
 // release: 손을 떼면 사라지는 시간(초). 없으면 끝까지 울린다.  hold: 누르는 동안 이어지는 악기
 const range = (a, b) => Array.from({ length: Math.floor((b - a) / 3) + 1 }, (_, i) => a + i * 3);
 export const INST = {
   drum: { name: '드럼', ui: 'drum', files: [36, 38, 39, 41, 42, 45, 46, 48, 49, 51], modes: [['kit', '버추얼 드럼'], ['machine', '드럼 머신']] },
   piano: { name: '피아노', ui: 'keys', files: range(48, 84), lo: 48, hi: 84, start: 60, peak: .55, release: .3, min: .3 },
-  guitar: { name: '기타', ui: 'frets', files: range(40, 76), strings: [64, 59, 55, 50, 45, 40], frets: 12, peak: .5, modes: [['strings', '줄 연주'], ['chords', '코드 연주']] },
-  bass: { name: '베이스', ui: 'frets', files: range(28, 55), strings: [43, 38, 33, 28], frets: 12, peak: .7 },
+  guitar: { name: '기타', ui: 'frets', look: 'guitar', files: range(40, 73), strings: [64, 59, 55, 50, 45, 40], frets: 12, peak: .5, modes: [['strings', '줄 연주'], ['chords', '코드 연주']] },
+  bass: { name: '베이스', ui: 'frets', look: 'bass', files: range(28, 55), strings: [43, 38, 33, 28], frets: 12, peak: .7 },
   xylophone: { name: '실로폰', ui: 'keys', look: 'xylo', files: range(60, 84), lo: 60, hi: 84, start: 60, peak: .6 },
-  violin: { name: '바이올린', ui: 'frets', look: 'violin', files: range(55, 85), strings: [76, 69, 62, 55], frets: 9, peak: .38, hold: true, release: .12, min: .12 },
+  violin: { name: '바이올린', ui: 'frets', look: 'violin', files: [55, 57, 60, 64, 67, 69, 72, 76, 79, 81, 84], loop: [2, 5.5], strings: [76, 69, 62, 55], frets: 9, peak: .38, hold: true, release: .12, min: .12 },
   recorder: { name: '리코더', ui: 'keys', files: range(72, 96), lo: 72, hi: 96, start: 72, peak: .32, hold: true, release: .08, min: .1 },
   trumpet: { name: '트럼펫', ui: 'keys', files: range(60, 84), lo: 60, hi: 84, start: 60, peak: .36, hold: true, release: .1, min: .1 },
 };
@@ -61,7 +62,7 @@ export class Bank {
     }
     const o = { data: d };
     if (I.hold) {
-      const le = Math.min(d.length, Math.round(sr * 2.7)), ls = Math.round(sr * 1.1), x = Math.round(sr * .3);
+      const [a, b] = I.loop || [1.1, 2.7], le = Math.min(d.length, Math.round(sr * b)), ls = Math.round(sr * a), x = Math.round(sr * .3);
       d = o.data = d.slice(0, le); o.ls = ls; o.le = le;
       for (let i = 0; i < x; i++) { const w = i / x * Math.PI / 2; d[le - x + i] = d[le - x + i] * Math.cos(w) + d[ls - x + i] * Math.sin(w); }
     } else {

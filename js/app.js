@@ -1,9 +1,9 @@
-import { Engine, peaksOf, defaultLatency } from './engine.js?v=3';
-import { FX } from './sounds.js?v=3';
-import { INST } from './instruments.js?v=3';
-import { PlayUI } from './play-ui.js?v=3';
-import { encodeWav } from './wav.js?v=3';
-import * as store from './store.js?v=3';
+import { Engine, peaksOf, defaultLatency } from './engine.js?v=4';
+import { FX } from './sounds.js?v=4';
+import { INST } from './instruments.js?v=4';
+import { PlayUI } from './play-ui.js?v=4';
+import { encodeWav } from './wav.js?v=4';
+import * as store from './store.js?v=4';
 
 const $ = s => document.querySelector(s);
 const E = new Engine();

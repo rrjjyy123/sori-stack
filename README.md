@@ -22,4 +22,6 @@ python -m http.server 5197
 
 ## 출처
 
-`sounds/`의 악기 소리는 FluidR3 GM 사운드폰트(Frank Wen, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/))를 음별 mp3로 바꾼 [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts)와 [paulrosen/midi-js-soundfonts](https://github.com/paulrosen/midi-js-soundfonts)에서 가져왔습니다.
+`sounds/`의 기타·베이스·바이올린 소리는 [nbrosowsky/tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments)([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/))의 녹음을 짧게 자르고 다듬은 것입니다.
+
+나머지 악기 소리는 FluidR3 GM 사운드폰트(Frank Wen, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/us/))를 음별 mp3로 바꾼 [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts)와 [paulrosen/midi-js-soundfonts](https://github.com/paulrosen/midi-js-soundfonts)에서 가져왔습니다.
