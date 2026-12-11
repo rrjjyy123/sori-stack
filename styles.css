@@ -217,7 +217,9 @@ audio{width:100%}
 .cpick button,.cmore button{min-height:52px;padding:0 6px;border-radius:13px;background:var(--soft);font-weight:800;font-size:19px}
 .cpick button{min-height:84px;font-size:28px;background:var(--c);color:#14162a;touch-action:none;transition:transform .08s}
 .cpick button:active{transform:scale(.96)}
-.cmore button{touch-action:none}
+.cmore button{touch-action:manipulation}
+.chint{align-self:center;margin:0;font-size:16px}.chint b{font-size:18px}
+.ptools .creset{margin-left:auto}
 .cmore{grid-template-columns:28px repeat(12,1fr);align-items:center}.cmore b{font-size:14px;color:var(--sub);text-align:center}
 .cmore button{min-height:44px;font-size:15px;padding:0 2px}
 .cmore [aria-pressed=true]{background:var(--ink);color:#fff}

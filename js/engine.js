@@ -1,5 +1,5 @@
-import { buildFx } from './sounds.js?v=4';
-import { INST, Bank } from './instruments.js?v=4';
+import { buildFx } from './sounds.js?v=5';
+import { INST, Bank } from './instruments.js?v=5';
 
 const PRE = 0.05;              // 고리 이음매를 부드럽게 잇는 길이(초)
 const ua = navigator.userAgent;

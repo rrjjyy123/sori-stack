@@ -1,14 +1,19 @@
 // 악기별 연주 화면: 건반, 지판, 기타 코드, 드럼 세트, 드럼 머신
-import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=4';
+import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=5';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const el = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
 export const ROWS = [[49, '크래시'], [46, '오픈 하이햇'], [42, '하이햇'], [39, '클랩'], [45, '미드 탐'], [38, '스네어'], [36, '베이스 드럼']];
 const BASIC = { 36: [0, 8, 10], 38: [4, 12], 42: [0, 2, 4, 6, 8, 10, 12, 14] };
 
+// 큰 코드 버튼 6개. 바꾼 코드는 기기에 남긴다
+const BASE_CHORDS = ['C', 'Dm', 'Em', 'F', 'G', 'Am'], SLOT_KEY = 'sori-stack-chords';
+const loadSlots = () => { try { const a = JSON.parse(localStorage.getItem(SLOT_KEY)); if (a?.length === 6 && a.every(c => Object.hasOwn(CHORDS, c))) return a; } catch {} return [...BASE_CHORDS]; };
+const saveSlots = a => { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a)); } catch {} };
+
 export class PlayUI {
   constructor(root, E) {
-    Object.assign(this, { root, E, inst: null, mode: null, names: true, chord: 'C', more: false, shift: {}, pattern: {}, bars: 1, page: 0, onPattern: () => {} });
+    Object.assign(this, { root, E, inst: null, mode: null, names: true, slots: loadSlots(), slot: 0, more: false, shift: {}, pattern: {}, bars: 1, page: 0, onPattern: () => {} });
     this.touch = new Map();
     root.addEventListener('pointerdown', e => this.down(e));
     addEventListener('pointermove', e => this.move(e));
@@ -30,8 +35,9 @@ export class PlayUI {
   down(e) {
     const cell = e.target.closest?.('[data-cell]');
     if (cell) { e.preventDefault(); const on = !cell.classList.contains('on'); this.touch.set(e.pointerId, { paint: on }); return this.paint(cell, on); }
-    const ch = e.target.closest?.('[data-chord]');
-    if (ch) { e.preventDefault(); try { e.target.releasePointerCapture(e.pointerId); } catch {} this.touch.set(e.pointerId, { chord: ch.dataset.chord }); return this.playChord(ch.dataset.chord); }
+    const sl = e.target.closest?.('[data-slot]');
+    if (sl) { e.preventDefault(); try { e.target.releasePointerCapture(e.pointerId); } catch {} this.touch.set(e.pointerId, { slot: +sl.dataset.slot }); return this.playSlot(+sl.dataset.slot); }
+    const ch = e.target.closest?.('[data-chord]'); if (ch) { e.preventDefault(); return this.setSlot(ch.dataset.chord); }
     const n = e.target.closest?.('[data-n]'); if (!n) return;
     e.preventDefault(); try { e.target.releasePointerCapture(e.pointerId); } catch {}
     const p = { x: e.clientX, y: e.clientY, grp: {} }; this.touch.set(e.pointerId, p); this.press(p, n);
@@ -39,7 +45,7 @@ export class PlayUI {
   move(e) {
     const p = this.touch.get(e.pointerId); if (!p) return;
     if (p.paint != null) { const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-cell]'); if (c) this.paint(c, p.paint); return; }
-    if (p.chord) { const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-chord]')?.dataset.chord; if (c && c !== p.chord) { p.chord = c; this.playChord(c); } return; }
+    if (p.slot != null) { const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-slot]'); if (c && +c.dataset.slot !== p.slot) { p.slot = +c.dataset.slot; this.playSlot(p.slot); } return; }
     const dx = e.clientX - p.x, dy = e.clientY - p.y, k = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8)), x0 = p.x, y0 = p.y;
     for (let i = 1; i <= k; i++) {           // 빠르게 쓸어도 줄을 건너뛰지 않게
       const n = this.at(x0 + dx * i / k, y0 + dy * i / k);
@@ -60,20 +66,32 @@ export class PlayUI {
   ring(row) { const l = row?.querySelector('.wire'); if (l) { l.classList.remove('ring'); void l.offsetWidth; l.classList.add('ring'); } }
   tap(n, o) { const p = {}; p.n = n; p.h = this.sound(n, o); setTimeout(() => this.release(p), 150); }
   // 코드를 누르면 바로 굵은 줄부터 훑어 친다
-  playChord(c) {
-    this.chord = c;
-    this.root.querySelectorAll('[data-chord]').forEach(b => b.setAttribute('aria-pressed', b.dataset.chord === c));
+  get chord() { return this.slots[this.slot]; }
+  playSlot(k) {
+    this.slot = k;
+    this.syncChords();
     const body = this.chordNeck(INST.guitar); this.root.querySelector('.cneck').replaceWith(body);
     const grp = {}; let i = 0;
     body.querySelectorAll('.cstr').forEach((n, k) => n.dataset.n ? this.tap(n, { grp, delay: i++ * .016 }) : this.E.cutVoice(this.inst, k));
   }
-  key(i) { if (this.inst === 'drum' && this.mode === 'machine') return; if (this.mode === 'chords') { const c = this.root.querySelectorAll('[data-chord]')[i]; if (c) this.playChord(c.dataset.chord); return; } const n = this.root.querySelectorAll('[data-n]')[i]; if (n) this.tap(n); }
+  // 다른 코드를 누르면 고른 큰 버튼이 그 코드로 바뀌고 소리가 난다
+  setSlot(c) { this.slots[this.slot] = c; saveSlots(this.slots); this.playSlot(this.slot); }
+  syncChords() {
+    this.root.querySelectorAll('[data-slot]').forEach(b => { const k = +b.dataset.slot; b.textContent = this.slots[k]; b.setAttribute('aria-pressed', k === this.slot); });
+    this.root.querySelectorAll('[data-chord]').forEach(b => b.setAttribute('aria-pressed', b.dataset.chord === this.chord));
+    const h = this.root.querySelector('.chint b'); if (h) h.textContent = this.chord;
+  }
+  key(i) { if (this.inst === 'drum' && this.mode === 'machine') return; if (this.mode === 'chords') { if (i < 6) this.playSlot(i); return; } const n = this.root.querySelectorAll('[data-n]')[i]; if (n) this.tap(n); }
   click(e) {
-    const ch = e.target.closest('[data-chord]'); if (ch && e.detail === 0) return this.playChord(ch.dataset.chord); // 키보드
+    if (e.detail === 0) {                    // 키보드
+      const sl = e.target.closest('[data-slot]'); if (sl) return this.playSlot(+sl.dataset.slot);
+      const ch = e.target.closest('[data-chord]'); if (ch) return this.setSlot(ch.dataset.chord);
+    }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const [a, v] = b.dataset.act.split(':'), id = this.inst;
     if (a === 'shift') { this.shift[id] = (this.shift[id] || 0) + +v; this.draw(); }
     else if (a === 'names') { this.names = !this.names; this.draw(); }
+    else if (a === 'chreset') { this.slots = [...BASE_CHORDS]; saveSlots(this.slots); this.syncChords(); }
     else if (a === 'more') { this.more = !this.more; this.draw(); }
     else if (a === 'page') { this.page = +v; this.draw(); }
     else if (a === 'basic') { this.pattern = {}; for (const m in BASIC) this.pattern[m] = Array.from({ length: this.bars }, (_, b) => BASIC[m].map(i => i + b * 16)).flat(); this.draw(); this.onPattern(); }
@@ -143,16 +161,17 @@ export class PlayUI {
 
   /* ---------- 기타 코드 ---------- */
   chords(I) {
-    const btn = (c, cls = '') => `<button class="${cls}" data-chord="${c}" aria-pressed="${c === this.chord}">${c}</button>`;
-    const out = [el('cpick', ['C', 'Dm', 'Em', 'F', 'G', 'Am'].map((c, i) => `<button style="--c:${BAR_COLORS[i]}" data-chord="${c}" aria-pressed="${c === this.chord}">${c}</button>`).join(''))];
-    out.push(el('ptools', `<button data-act="more" aria-expanded="${this.more}">${this.more ? '다른 코드 닫기' : '다른 코드'}</button>`));
-    if (this.more) out.push(el('cmore', TYPES.map(([t, n]) => `<b>${n}</b>` + ROOTS.map(r => btn(r + t)).join('')).join('')));
+    const out = [el('cpick', this.slots.map((c, i) => `<button style="--c:${BAR_COLORS[i]}" data-slot="${i}" aria-pressed="${i === this.slot}">${c}</button>`).join(''))];
+    out.push(el('ptools', `<button data-act="more" aria-expanded="${this.more}">${this.more ? '닫기' : '코드 바꾸기'}</button>` + (this.more ? '<p class="chint"><b></b> 버튼을 무엇으로 바꿀까요?</p><button class="creset" data-act="chreset">처음 코드로</button>' : '')));
+    if (this.more) out.push(el('cmore', TYPES.map(([t, n]) => `<b>${n}</b>` + ROOTS.map(r => `<button data-chord="${r + t}" aria-pressed="${r + t === this.chord}">${r + t}</button>`).join('')).join('')));
+    if (this.more) out.find(x => x.querySelector('.chint')).querySelector('.chint b').textContent = this.chord;
     out.push(this.chordNeck(I));
     return out;
   }
   chordNeck(I) {
     const open = [...I.strings].reverse(), sh = [...CHORDS[this.chord]], nums = sh.filter(x => x !== 'x').map(Number), hi = Math.max(...nums), base = hi <= 4 ? 1 : Math.min(...nums.filter(Boolean));
-    const box = el('neck cneck');
+    const box = el('neck cneck'); if (this.more) box.style.display = 'none'; // 코드를 바꾸는 동안에는 자리를 내준다
+   
     box.innerHTML = `<div class="board">` + sh.map((x, i) => {
       const n = x === 'x' ? '' : `data-n="${open[i] + +x}" data-v="${i}"`;
       const fr = Array.from({ length: 5 }, (_, k) => `<i>${x !== 'x' && +x === base + k ? '<em></em>' : ''}</i>`).join('');
