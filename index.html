@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1a1c30">
-<meta name="description" content="목소리와 드럼을 한 겹씩 쌓아 음악을 만드는 교실용 루프스테이션">
-<title>소리쌓기</title>
+<meta name="description" content="목소리와 악기를 한 겹씩 쌓아 음악을 만드는 교실용 웹 루프스테이션">
+<title>소리쌓기 - 웹 루프스테이션</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <svg hidden xmlns="http://www.w3.org/2000/svg"><defs>
@@ -30,7 +30,7 @@
 </defs></svg>
 
 <header class="top">
-  <h1><img src="icon.svg" alt="" width="34" height="34">소리쌓기</h1>
+  <h1><img src="icon.svg" alt="" width="34" height="34">소리쌓기 <small>웹 루프스테이션</small></h1>
   <div class="tempo" id="tempo">
     <button id="bpmDown" aria-label="빠르기 느리게"><svg><use href="#i-minus"/></svg></button>
     <output id="bpm"><b>90</b><small>BPM</small></output>
@@ -115,6 +115,6 @@
 <dialog id="dlgAsk" class="ask"><h2 id="askTitle"></h2><p id="askBody"></p><div class="btns"><button class="btn" data-close>취소</button><button class="btn rec" id="askOk">모두 지우기</button></div></dialog>
 
 <div id="toast" role="status" hidden><span></span><button></button></div>
-<script type="module" src="js/app.js?v=5"></script>
+<script type="module" src="js/app.js?v=6"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타 코드, 드럼 세트, 드럼 머신
-import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=5';
+import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=6';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const el = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };

@@ -10,6 +10,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 /* 위쪽 막대 */
 .top{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 20px 10px;background:var(--card);border-bottom:1px solid var(--line)}
 h1{font-size:21px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:10px;margin-right:auto;white-space:nowrap}
+h1 small{font-size:14px;font-weight:600;letter-spacing:0;color:var(--sub)}
 .top nav{display:flex;gap:4px}
 .tempo{display:flex;align-items:center;background:var(--soft);border-radius:14px}
 .tempo button{width:48px;height:48px;display:grid;place-items:center;border-radius:14px;padding:0}
@@ -274,7 +275,7 @@ audio{width:100%}
 @media(max-width:1020px){.top .tool span{display:none}}
 @media(max-width:760px){
   .top{padding:calc(8px + env(safe-area-inset-top)) 12px 8px;gap:4px;flex-wrap:wrap}
-  h1{font-size:18px;gap:8px}
+  h1{font-size:18px;gap:6px}h1 small{font-size:12px}
   h1 img{width:28px;height:28px}
   .top nav{order:1;gap:0}
   .tempo{order:2}
