@@ -1,7 +1,7 @@
 // 작품 파일(.sori): 'SORI' + 판 번호 + 머리말 길이 + JSON 머리말 + 16비트 소리
-import { INST } from './instruments.js?v=7';
-import { FX } from './sounds.js?v=7';
-import { PROGS } from './engine.js?v=7';
+import { INST } from './instruments.js?v=8';
+import { FX } from './sounds.js?v=8';
+import { PROGS } from './engine.js?v=8';
 const MAGIC = 0x49524f53, MAXSIZE = 80 * 1024 * 1024; // 'SORI'
 
 export function pack(name, p) {

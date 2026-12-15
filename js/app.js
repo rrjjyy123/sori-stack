@@ -1,10 +1,10 @@
-import { Engine, PROGS, peaksOf, defaultLatency } from './engine.js?v=7';
-import { FX } from './sounds.js?v=7';
-import { INST } from './instruments.js?v=7';
-import { PlayUI } from './play-ui.js?v=7';
-import { encodeWav } from './wav.js?v=7';
-import { pack, unpack } from './workfile.js?v=7';
-import * as store from './store.js?v=7';
+import { Engine, PROGS, peaksOf, defaultLatency } from './engine.js?v=8';
+import { FX } from './sounds.js?v=8';
+import { INST } from './instruments.js?v=8';
+import { PlayUI } from './play-ui.js?v=8';
+import { encodeWav } from './wav.js?v=8';
+import { pack, unpack } from './workfile.js?v=8';
+import * as store from './store.js?v=8';
 
 const $ = s => document.querySelector(s);
 const E = new Engine();
@@ -83,7 +83,7 @@ E.onState = showPlay;
 function render() {
   const has = E.tracks.length > 0, add = $('#add');
   $('#empty').hidden = has; $('#reset').hidden = !has;
-  $('#bpm b').textContent = E.bpm; $('#tempo').classList.toggle('lock', has);
+  if (document.activeElement !== $('#bpmIn')) $('#bpmIn').value = E.bpm; $('#bpmIn').readOnly = has; $('#tempo').classList.toggle('lock', has);
   $('#metro').setAttribute('aria-pressed', E.metronome);
   showPlay(); showProg();
   add.disabled = E.tracks.length >= MAX;
@@ -121,14 +121,28 @@ function row(t) {
 
 $('#play').onclick = guard(async () => { if (E.playing) E.stop(); else await E.play(); });
 $('#metro').onclick = () => { E.metronome = !E.metronome; store.setSettings({ metronome: E.metronome }); $('#metro').setAttribute('aria-pressed', E.metronome); };
-function setBpm(d) {
-  if (E.tracks.length) return toast('쌓은 소리가 있으면 빠르기를 바꿀 수 없어요.');
+function setBpm(d) { setBpmTo(E.bpm + d); }
+function setBpmTo(v) {
+  if (E.tracks.length) { $('#bpmIn').value = E.bpm; return toast('쌓은 소리가 있으면 빠르기를 바꿀 수 없어요.'); }
+  v = Math.max(60, Math.min(160, Math.round(v)));
+  if (v === E.bpm) { $('#bpmIn').value = v; return; }
   const on = E.playing;
   if (on) E.stop();
-  E.bpm = Math.max(60, Math.min(160, E.bpm + d));
+  E.bpm = v;
   hideToast(); changed();
   if (on) E.play();
 }
+// 숫자를 눌러 직접 적기. 바깥을 누르거나 Enter를 누르면 바뀐다
+const bpmIn = $('#bpmIn');
+bpmIn.onfocus = () => { if (E.tracks.length) { bpmIn.blur(); return toast('쌓은 소리가 있으면 빠르기를 바꿀 수 없어요.'); } bpmIn.select(); };
+bpmIn.oninput = () => { bpmIn.value = bpmIn.value.replace(/\D/g, '').slice(0, 3); };
+bpmIn.onkeydown = e => { if (e.key === 'Enter') bpmIn.blur(); else if (e.key === 'Escape') { bpmIn.value = E.bpm; bpmIn.blur(); } };
+bpmIn.onblur = () => {
+  const v = parseInt(bpmIn.value, 10);
+  if (!Number.isFinite(v)) { bpmIn.value = E.bpm; return; }
+  if (v < 60 || v > 160) toast('빠르기는 60에서 160 사이로 정할 수 있어요.');
+  setBpmTo(v);
+};
 $('#bpmDown').onclick = () => setBpm(-5);
 $('#bpmUp').onclick = () => setBpm(5);
 $('#reset').onclick = () => {

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <svg hidden xmlns="http://www.w3.org/2000/svg"><defs>
@@ -38,7 +38,7 @@
   <h1><img src="icon.svg" alt="" width="34" height="34"><span>소리쌓기 <small>웹 루프스테이션</small></span></h1>
   <div class="tempo" id="tempo">
     <button id="bpmDown" aria-label="빠르기 느리게"><svg><use href="#i-minus"/></svg></button>
-    <output id="bpm"><b>90</b><small>BPM</small></output>
+    <label id="bpm"><input id="bpmIn" type="text" inputmode="numeric" enterkeyhint="done" maxlength="3" autocomplete="off" aria-label="빠르기 직접 입력 (60~160)" value="90"><small>BPM</small></label>
     <button id="bpmUp" aria-label="빠르기 빠르게"><svg><use href="#i-plus"/></svg></button>
   </div>
   <button class="tool" id="metro" aria-pressed="true" aria-label="박자 소리"><svg><use href="#i-metro"/></svg><span>박자 소리</span></button>
@@ -138,6 +138,6 @@
 <dialog id="dlgAsk" class="ask"><h2 id="askTitle"></h2><p id="askBody"></p><div class="btns"><button class="btn" data-close>취소</button><button class="btn rec" id="askOk">모두 지우기</button></div></dialog>
 
 <div id="toast" role="status" hidden><span></span><button></button></div>
-<script type="module" src="js/app.js?v=7"></script>
+<script type="module" src="js/app.js?v=8"></script>
 </body>
 </html>

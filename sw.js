@@ -1,6 +1,6 @@
 // 인터넷 없이도 열리게 한다. 고칠 때 V를 index.html과 js의 ?v= 숫자와 같게 올린다.
 // 같은 주소(github.io)를 쓰는 다른 사이트의 저장 내용은 건드리지 않도록 이름 앞에 sori-stack-을 붙인다.
-const V = '7', APP = 'sori-stack-app-' + V, SND = 'sori-stack-sounds-1', FONT = 'sori-stack-font-1'; // 소리 파일을 바꾸면 SND 번호를 올린다
+const V = '8', APP = 'sori-stack-app-' + V, SND = 'sori-stack-sounds-1', FONT = 'sori-stack-font-1'; // 소리 파일을 바꾸면 SND 번호를 올린다
 const CORE = ['./', `styles.css?v=${V}`, ...['app', 'engine', 'instruments', 'play-ui', 'sounds', 'store', 'wav', 'workfile'].map(n => `js/${n}.js?v=${V}`), 'js/recorder-worklet.js', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
