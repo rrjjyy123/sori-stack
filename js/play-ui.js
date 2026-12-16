@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타 코드, 드럼 세트, 드럼 머신
-import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=8';
+import { INST, CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=9';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const el = (cls, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; return d; };
@@ -103,6 +103,7 @@ export class PlayUI {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const [a, v] = b.dataset.act.split(':'), id = this.inst;
     if (a === 'shift') { this.shift[id] = (this.shift[id] || 0) + +v; this.draw(); }
+    else if (a === 'at') { this.at = { ...this.at, [id]: +v }; this.draw(); }
     else if (a === 'names') { this.names = !this.names; this.draw(); }
     else if (a === 'chreset') { this.slots = [...BASE_CHORDS]; saveSlots(this.slots); this.syncChords(); }
     else if (a === 'more') { this.more = !this.more; this.draw(); }
@@ -112,9 +113,12 @@ export class PlayUI {
     else if (a === 'copy') { for (const m in this.pattern) { const l = this.pattern[m].filter(i => i < 16); this.pattern[m] = [...l, ...l.map(i => i + 16)]; } this.draw(); this.onPattern(); }
     else if (a === 'listen' || a === 'stack') this.onAct?.(a);
   }
-  tools(lo, hi) {
-    return el('ptools', `${lo || hi ? `<button data-act="shift:-1" ${lo ? '' : 'disabled'}>낮게</button><button data-act="shift:1" ${hi ? '' : 'disabled'}>높게</button>` : ''}<button class="namebtn" data-act="names" aria-pressed="${this.names}">음 이름</button>`);
+  // 보이는 구간 고르기: 지금 구간이 어둡게 보인다. ps = [[자리, 이름], ...]
+  posBar(ps, at) { return ps.length > 1 ? `<div class="seg pseg" role="group" aria-label="음 높이 구간">${ps.map(([v, n]) => `<button data-act="at:${v}" aria-pressed="${v === at}">${n}</button>`).join('')}</div>` : ''; }
+  tools(ps = [], at = 0) {
+    return el('ptools', `${this.posBar(ps, at)}<button class="namebtn" data-act="names" aria-pressed="${this.names}">음 이름</button>`);
   }
+
 
   /* ---------- 건반 ---------- */
   keys(I) {
@@ -122,6 +126,8 @@ export class PlayUI {
     const show = Math.min(white.length, this.w >= 760 ? 15 : this.w >= 520 ? 11 : 8);
     const max = white.length - show, step = show >= 15 ? 7 : 4, home = white.indexOf(I.start);
     let s = this.shift[this.inst] || 0, at = home + s * step;
+    const clampAt = x => Math.max(0, Math.min(max, x)), ats = [...new Set(Array.from({ length: Math.ceil(white.length / step) * 2 + 1 }, (_, k) => clampAt(home + (k - Math.ceil(white.length / step)) * step)))].sort((a, b) => a - b);
+    if (this.at?.[this.inst] != null) at = ats.reduce((a, b) => Math.abs(b - this.at[this.inst]) < Math.abs(a - this.at[this.inst]) ? b : a);
     if (at < 0 || at > max) { at = Math.max(0, Math.min(max, at)); }
     this.shift[this.inst] = s = Math.round((at - home) / step) || (at > home ? 1 : at < home ? -1 : 0);
     const vis = white.slice(at, at + show), w = 100 / show, box = el('keys');
@@ -132,7 +138,8 @@ export class PlayUI {
     vis.forEach((m, i) => {
       if (i < show - 1 && isBlack(m + 1)) box.insertAdjacentHTML('beforeend', `<button class="bk" data-n="${m + 1}" style="left:${(i + 1) * w - w * .31}%;width:${w * .62}%;--h:${100 - i * 34 / show}%" aria-label="${solName(m + 1)}"><span>${solName(m + 1)}</span></button>`);
     });
-    return [this.tools(at > 0, at < max), box];
+    const kn = ats.length === 2 ? ['낮은 음', '높은 음'] : ats.length === 3 ? ['낮은 음', '가운데', '높은 음'] : ats.map((_, i) => i === 0 ? '낮은 음' : i === ats.length - 1 ? '높은 음' : `${i + 1}`);
+    return [this.tools(ats.map((v, i) => [v, kn[i]]), at), box];
   }
 
   /* ---------- 지판 ---------- */
@@ -140,6 +147,8 @@ export class PlayUI {
     const wide = this.w >= 760, min = wide ? 54 : 50, head = wide ? 132 : 46;
     const show = Math.max(4, Math.min(I.frets, Math.floor((this.w - head) / min))), max = I.frets - show, step = Math.max(1, show - 1);
     let at = (this.shift[this.inst] || 0) * step; at = Math.max(0, Math.min(max, at)); this.shift[this.inst] = Math.ceil(at / step);
+    const ats = [...new Set(Array.from({ length: Math.ceil(max / step) + 1 }, (_, k) => Math.min(max, k * step)))];
+    if (this.at?.[this.inst] != null) at = ats.reduce((a, b) => Math.abs(b - this.at[this.inst]) < Math.abs(a - this.at[this.inst]) ? b : a);
     // 실제 악기처럼 몸통 쪽으로 갈수록 칸이 좁아진다(누르기 좋게 차이를 조금 줄임)
     const cols = `${wide ? 52 : head}px ` + Array.from({ length: show }, (_, i) => `${(2 ** (-(at + i) / 22)).toFixed(3)}fr`).join(' ');
     const violin = I.look === 'violin', box = el('neck'), n = I.strings.length;
@@ -155,7 +164,7 @@ export class PlayUI {
     box.innerHTML = vb + (wide ? this.headstock(I, n) : '') + h;
     const num = el('fnum', `<i></i>${Array.from({ length: show }, (_, i) => `<i class="${[3, 5, 7, 9, 12].includes(at + 1 + i) ? 'dot' : ''}">${at + 1 + i}</i>`).join('')}`);
     num.style.gridTemplateColumns = cols; if (wide) num.style.marginLeft = '80px';
-    return [max ? this.tools(at > 0, at < max) : this.tools(), box, ...(violin ? [] : [num])];
+    return [this.tools(ats.map(v => [v, `${v + 1}~${v + show}칸`]), at), box, ...(violin ? [] : [num])];
   }
   wound(I, i) { return I.look === 'bass' || (I.look === 'guitar' && i >= 3) || (I.look === 'violin' && i >= 1); }
   gauge(I, i) { return (I.look === 'bass' ? [3.2, 4.2, 5.2, 6.4] : I.look === 'violin' ? [1.6, 2.2, 2.8, 3.4] : [1.6, 2, 2.5, 3, 3.6, 4.2])[i]; }

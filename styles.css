@@ -184,6 +184,8 @@ audio{width:100%}
 .ptools button{min-height:44px;padding:0 16px;border-radius:12px;background:var(--soft);font-weight:650}
 .ptools button:disabled{opacity:.35}
 .ptools .namebtn{margin-left:auto}
+.ptools .pseg button{min-height:38px;padding:0 14px;background:none;border-radius:10px}
+.ptools .pseg button[aria-pressed=true]{background:var(--ink);color:#fff}
 .ptools .namebtn[aria-pressed=true]{background:var(--ink);color:#fff}
 .nonames .keys span,.nonames .fstr button:not(.open) span{visibility:hidden}
 
