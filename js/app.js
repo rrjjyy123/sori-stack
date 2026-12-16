@@ -1,10 +1,10 @@
-import { Engine, PROGS, peaksOf, defaultLatency, defaultTapLatency } from './engine.js?v=10';
-import { FX } from './sounds.js?v=10';
-import { INST, normInst, allSoundUrls } from './instruments.js?v=10';
-import { PlayUI, ageOf } from './play-ui.js?v=10';
-import { encodeWav } from './wav.js?v=10';
-import { pack, unpack } from './workfile.js?v=10';
-import * as store from './store.js?v=10';
+import { Engine, PROGS, peaksOf, defaultLatency, defaultTapLatency } from './engine.js?v=12';
+import { FX } from './sounds.js?v=12';
+import { INST, normInst, allSoundUrls } from './instruments.js?v=12';
+import { PlayUI, ageOf } from './play-ui.js?v=12';
+import { encodeWav } from './wav.js?v=12';
+import { pack, unpack } from './workfile.js?v=12';
+import * as store from './store.js?v=12';
 
 const $ = s => document.querySelector(s);
 const E = new Engine();
@@ -308,7 +308,7 @@ async function setInst(id, mode) {
   press($('#insts'), id);
   $('#mode').hidden = !I.modes;
   $('#mode').innerHTML = (I.modes || []).map(([k, n]) => `<button data-v="${k}" aria-pressed="${k === R.mode}">${n}</button>`).join('');
-  setBars(R.mode === 'machine' ? Math.min(2, R.bars) : R.bars);
+  setBars(R.bars);
   const tone = E.bank.toneOf(id);
   const still = () => recDlg.open && R.kind === 'inst' && R.inst === id && E.bank.toneOf(id) === tone;
   if (!E.bank.ready(id, tone)) { PU.hide(); $('#recBtn').disabled = true; setText($('#recMsg'), '소리를 불러오는 중이에요.'); $('#pads').innerHTML = '<p class="loading">소리를 불러오는 중이에요.</p>'; }

@@ -363,7 +363,9 @@ audio{width:100%}
 .mgrid .now{background:var(--ink);color:#fff}
 .mgrid button{height:clamp(24px,3.4dvh,38px);padding:0;border-radius:9px;background:#e4e7f1;touch-action:none}
 .mgrid button.alt{background:#d3d7e6}.mgrid button.on{background:var(--c)}
-.mtabs{margin-bottom:6px}
+.mtabs{margin-bottom:6px;flex-wrap:wrap}
+.mtabs.p8{display:grid;grid-template-columns:repeat(4,1fr);width:100%}
+.mtabs.p8 button{min-height:38px;padding:0 6px;font-size:13.5px}
 .mbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.mbtns .btn.rec{margin-left:auto}
 @media(max-width:760px){
   .insts{grid-template-columns:repeat(3,1fr)}

@@ -1,7 +1,7 @@
 // 작품 파일(.sori): 'SORI' + 판 번호 + 머리말 길이 + JSON 머리말 + 16비트 소리
-import { INST, normInst } from './instruments.js?v=10';
-import { FX } from './sounds.js?v=10';
-import { PROGS } from './engine.js?v=10';
+import { INST, normInst } from './instruments.js?v=12';
+import { FX } from './sounds.js?v=12';
+import { PROGS } from './engine.js?v=12';
 const MAGIC = 0x49524f53, MAXSIZE = 80 * 1024 * 1024; // 'SORI'
 
 export function pack(name, p) {
@@ -33,7 +33,7 @@ export async function unpack(file, colors) {
     let mode = INST[inst]?.modes?.some(x => x[0] === t.mode) ? t.mode : INST[inst]?.modes?.[0][0], pattern = null;
     if (mode === 'machine') {
       pattern = {};
-      for (const k of INST.drum.files) { const l = t.pattern?.[k]; if (Array.isArray(l)) pattern[k] = [...new Set(l.filter(x => int(x, 0, 31)))]; }
+      for (const k of INST.drum.files) { const l = t.pattern?.[k]; if (Array.isArray(l)) pattern[k] = [...new Set(l.filter(x => int(x, 0, t.bars * 16 - 1)))]; }
       if (!Object.values(pattern).some(l => l.length)) { mode = 'kit'; pattern = null; }
     }
     return { name: '소리 ' + (i + 1), color: colors.includes(t.color) ? t.color : colors[i], kind, inst, mode, tone, pattern, bars: t.bars, phase: int(t.phase, 0, t.bars - 1) ? t.phase : 0, data,

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 <svg hidden xmlns="http://www.w3.org/2000/svg"><defs>
@@ -72,7 +72,7 @@
     <div class="seg big" id="kind" role="group" aria-label="소리 종류"><button data-v="mic"><svg><use href="#i-mic"/></svg>마이크</button><button data-v="inst"><svg><use href="#i-drum"/></svg>악기</button></div>
     <div class="insts onlyinst" id="insts" role="group" aria-label="악기 고르기"></div>
     <div class="seg onlyinst" id="mode" role="group" aria-label="연주 방식"></div>
-    <div class="row"><span>길이</span><div class="seg" id="bars" role="group" aria-label="길이"><button data-v="1">1마디</button><button data-v="2">2마디</button><button data-v="4" class="nomachine">4마디</button></div></div>
+    <div class="row"><span>길이</span><div class="seg" id="bars" role="group" aria-label="길이"><button data-v="1">1마디</button><button data-v="2">2마디</button><button data-v="4">4마디</button></div></div>
     <label class="row onlymic"><span>이어폰을 꽂았어요<small>안 꽂으면 녹음할 때 다른 소리를 잠깐 꺼요</small></span><input type="checkbox" class="sw" id="phones"></label>
     <label class="row onlyinst nomachine"><span>박자 자동으로 맞추기</span><input type="checkbox" class="sw" id="quant" checked></label>
   </div>
@@ -146,6 +146,6 @@
 <dialog id="dlgAsk" class="ask"><h2 id="askTitle"></h2><p id="askBody"></p><div class="btns"><button class="btn" data-close>취소</button><button class="btn rec" id="askOk">모두 지우기</button></div></dialog>
 
 <div id="toast" role="status" hidden><span></span><button></button></div>
-<script type="module" src="js/app.js?v=10"></script>
+<script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>

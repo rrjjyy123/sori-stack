@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타·우쿨렐레 코드, Musicca 버추얼 드럼, 드럼 머신
-import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=10';
+import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=12';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const ROW_COLORS = ['#ffc23d', '#ffb02e', '#8fd14f', '#6cc644', '#4fb83a', '#5cc8ff', '#3fa9f5', '#2f8fe0', '#ff9c3d', '#ff6b57', '#f0816f', '#a78bff'];
@@ -197,7 +197,7 @@ export class PlayUI {
     else if (a === 'page') { this.page = +v; this.draw(); }
     else if (a === 'basic') { this.pattern = {}; for (const m in BASIC) this.pattern[m] = Array.from({ length: this.bars }, (_, b) => BASIC[m].map(i => i + b * 16)).flat(); this.draw(); this.onPattern(); }
     else if (a === 'clear') { this.pattern = {}; this.draw(); this.onPattern(); }
-    else if (a === 'copy') { for (const m in this.pattern) { const l = this.pattern[m].filter(i => i < 16); this.pattern[m] = [...l, ...l.map(i => i + 16)]; } this.draw(); this.onPattern(); }
+    else if (a === 'copy') { for (const m in this.pattern) { const l = this.pattern[m].filter(i => i < 16); this.pattern[m] = Array.from({ length: this.bars }, (_, b) => l.map(i => i + b * 16)).flat(); } this.draw(); this.onPattern(); }
     else if (a === 'listen' || a === 'stack') this.onAct?.(a);
   }
   toneBar(id) {
@@ -486,13 +486,14 @@ export class PlayUI {
   machine() {
     const per = this.w >= 620 ? 16 : 8, pages = this.bars * 16 / per; this.page = Math.min(this.page, pages - 1);
     const from = this.page * per, box = el('machine');
-    const topBar = `<div class="mtop">${this.toneBar('drum')}${pages > 1 ? `<div class="seg mtabs">${Array.from({ length: pages }, (_, i) => `<button data-act="page:${i}" aria-pressed="${i === this.page}">${per === 16 ? `${i + 1}마디` : `${Math.floor(i / 2) + 1}마디 ${i % 2 ? '뒤' : '앞'}`}</button>`).join('')}</div>` : ''}</div>`;
+    this.lastStep = -1;
+    const topBar = `<div class="mtop">${this.toneBar('drum')}${pages > 1 ? `<div class="seg mtabs${pages === 8 ? ' p8' : ''}">${Array.from({ length: pages }, (_, i) => `<button data-act="page:${i}" aria-pressed="${i === this.page}">${per === 16 ? `${i + 1}마디` : `${Math.floor(i / 2) + 1}마디 ${i % 2 ? '뒤' : '앞'}`}</button>`).join('')}</div>` : ''}</div>`;
     let h = `<div class="mgrid" style="grid-template-columns:minmax(58px,auto) repeat(${per},1fr)"><i></i>${Array.from({ length: per }, (_, i) => `<i class="mh" data-col="${from + i}">${i % 4 ? '' : (from + i) % 16 / 4 + 1}</i>`).join('')}`;
     ROWS.forEach(([m, n], r) => {
       h += `<b>${n}</b>`;
       for (let i = from; i < from + per; i++) h += `<button data-cell="${m}:${i}" class="${(this.pattern[m] || []).includes(i) ? 'on' : ''} ${Math.floor(i / 4) % 2 ? 'alt' : ''}" style="--c:${ROW_COLORS[r]}" aria-label="${n} ${i + 1}번 칸"></button>`;
     });
-    box.innerHTML = topBar + h + `</div><div class="mbtns"><button class="btn" data-act="listen" id="mListen">미리 듣기</button><button class="btn" data-act="basic">기본 박자</button>${this.bars === 2 ? '<button class="btn" data-act="copy">1마디를 2마디에 복사</button>' : ''}<button class="btn" data-act="clear">비우기</button><button class="btn rec" data-act="stack">이 박자로 쌓기</button></div>`;
+    box.innerHTML = topBar + h + `</div><div class="mbtns"><button class="btn" data-act="listen" id="mListen">미리 듣기</button><button class="btn" data-act="basic">기본 박자</button>${this.bars > 1 ? `<button class="btn" data-act="copy">${this.bars === 2 ? '1마디를 2마디에 복사' : `1마디를 2~${this.bars}마디에 복사`}</button>` : ''}<button class="btn" data-act="clear">비우기</button><button class="btn rec" data-act="stack">이 박자로 쌓기</button></div>`;
     this.onDraw?.();
     return box;
   }
