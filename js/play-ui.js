@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타·우쿨렐레 코드, Musicca 버추얼 드럼, 드럼 머신
-import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=12';
+import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=13';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const ROW_COLORS = ['#ffc23d', '#ffb02e', '#8fd14f', '#6cc644', '#4fb83a', '#5cc8ff', '#3fa9f5', '#2f8fe0', '#ff9c3d', '#ff6b57', '#f0816f', '#a78bff'];
