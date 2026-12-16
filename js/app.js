@@ -1,10 +1,10 @@
-import { Engine, PROGS, peaksOf, defaultLatency } from './engine.js?v=9';
-import { FX } from './sounds.js?v=9';
-import { INST } from './instruments.js?v=9';
-import { PlayUI } from './play-ui.js?v=9';
-import { encodeWav } from './wav.js?v=9';
-import { pack, unpack } from './workfile.js?v=9';
-import * as store from './store.js?v=9';
+import { Engine, PROGS, peaksOf, defaultLatency, defaultTapLatency } from './engine.js?v=10';
+import { FX } from './sounds.js?v=10';
+import { INST, normInst, allSoundUrls } from './instruments.js?v=10';
+import { PlayUI, ageOf } from './play-ui.js?v=10';
+import { encodeWav } from './wav.js?v=10';
+import { pack, unpack } from './workfile.js?v=10';
+import * as store from './store.js?v=10';
 
 const $ = s => document.querySelector(s);
 const E = new Engine();
@@ -12,8 +12,11 @@ const COLORS = ['#ff6b57', '#ffc23d', '#3ecf8e', '#5cc8ff', '#a78bff', '#ff8cc6'
 const MAX = 8;
 const st = store.getSettings();
 E.latency = st.latency ?? defaultLatency;
+E.tapLat = st.tapLat ?? defaultTapLatency;
 E.metronome = st.metronome ?? true;
 E.headphones = st.headphones ?? false;
+if (st.drumTone) E.bank.tone.drum = st.drumTone;
+if (st.guitarTone) E.bank.tone.guitar = st.guitarTone;
 
 const ico = id => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
@@ -37,7 +40,7 @@ $('#toast button').onclick = () => { const u = toastUndo; hideToast(); u?.(); };
 
 /* ---------- 이 기기에 자동 저장 ---------- */
 let saveT, restored = false, cur = { id: store.newId(), name: '작품 1' }, saving = Promise.resolve();
-const snap = () => ({ bpm: E.bpm, sr: E.sr, prog: E.prog, tracks: E.tracks.map(({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx }) => ({ name, color, kind, inst, mode, pattern, bars, phase, data, volume, muted, fx })) });
+const snap = () => ({ bpm: E.bpm, sr: E.sr, prog: E.prog, tracks: E.tracks.map(({ name, color, kind, inst, mode, tone, pattern, bars, phase, data, volume, muted, fx }) => ({ name, color, kind, inst, mode, tone, pattern, bars, phase, data, volume, muted, fx })) });
 function persist() {
   if (!restored) return;
   clearTimeout(saveT); saveT = setTimeout(flush, 400);
@@ -57,7 +60,10 @@ function clearTracks() {
 async function putProject(p) {
   clearTracks();
   E.bpm = p?.bpm || 90; E.prog = PROGS.includes(p?.prog) ? p.prog : '';
-  for (const t of p?.tracks || []) { t.data = await E.fit(t.data, p.sr, t.bars); t.peaks = peaksOf(t.data); E.tracks.push(t); }
+  for (const t of p?.tracks || []) {
+    if (t.kind !== 'mic') t.inst = normInst(t.inst);
+    t.data = await E.fit(t.data, p.sr, t.bars); t.peaks = peaksOf(t.data); E.tracks.push(t);
+  }
 }
 async function restore() {
   try {
@@ -74,13 +80,16 @@ function newTrack() {
 }
 
 /* ---------- 화면 ---------- */
+let wheelDirty = true;
 function showPlay() {
+  wheelDirty = true;
   const p = $('#play');
   p.innerHTML = ico(E.playing ? 'stop' : 'play');
   p.setAttribute('aria-label', E.playing ? '멈추기' : '재생');
 }
 E.onState = showPlay;
 function render() {
+  wheelDirty = true;
   const has = E.tracks.length > 0, add = $('#add');
   $('#empty').hidden = has; $('#reset').hidden = !has;
   if (document.activeElement !== $('#bpmIn')) $('#bpmIn').value = E.bpm; $('#bpmIn').readOnly = has; $('#tempo').classList.toggle('lock', has);
@@ -96,7 +105,7 @@ function row(t) {
   el.className = 'track' + (t.muted ? ' off' : '');
   el.style.setProperty('--c', t.color);
   el.innerHTML = `<button class="tog" aria-pressed="${!t.muted}" aria-label="${t.name} 켜고 끄기">${ico(t.muted ? 'off' : 'on')}</button>
-    <div><div class="tname"><b>${t.name}</b><small>${t.kind === 'mic' ? '마이크' : t.mode === 'machine' ? '드럼 머신' : INST[t.inst || 'drum'].name}, ${t.bars}마디</small></div>
+    <div><div class="tname"><b>${t.name}</b><small>${t.kind === 'mic' ? '마이크' : t.mode === 'machine' ? '드럼 머신' : INST[normInst(t.inst)].name}, ${t.bars}마디</small></div>
     <div class="vol"><input type="range" min="0" max="1.5" step="0.01" value="${t.volume}" aria-label="${t.name} 소리 크기"></div></div>
     <div class="acts"><button class="icon redo" aria-label="${t.name} ${t.mode === 'machine' ? '고치기' : '다시 녹음'}">${ico('redo')}</button><button class="icon del" aria-label="${t.name} 지우기">${ico('trash')}</button></div>
     <div class="fx seg" role="group" aria-label="${t.name} 효과">${FX.map(([k, n]) => `<button data-v="${k}" aria-pressed="${t.fx === k}">${n}</button>`).join('')}</div>`;
@@ -254,7 +263,11 @@ function openRec(t) {
   hideToast();
   R.track = t;
   if (t.kind) { R.kind = t.kind === 'mic' ? 'mic' : 'inst'; R.bars = t.bars; }
-  if (R.kind === 'inst' && t.kind) { R.inst = t.inst || 'drum'; R.mode = t.mode || INST[R.inst].modes?.[0][0]; }
+  if (R.kind === 'inst' && t.kind) {
+    R.inst = normInst(t.inst);
+    R.mode = t.mode || INST[R.inst].modes?.[0][0];
+    if (t.tone && INST[R.inst].tones?.some(x => x[0] === t.tone)) E.bank.tone[R.inst] = t.tone;
+  }
   PU.pattern = t.pattern ? structuredClone(t.pattern) : {}; PU.page = 0; listening = false;
   $('#recTitle').textContent = t.kind ? `${t.name} ${t.mode === 'machine' ? '고치기' : '다시 녹음'}` : t.name;
   $('#phones').checked = E.headphones; $('#quant').checked = E.quantize;
@@ -274,7 +287,8 @@ const ready = () => { $('#recBtn').disabled = false; };
 async function setKind(k) {
   R.kind = k; recDlg.dataset.kind = k; press($('#kind'), k);
   $('#recBtn').disabled = true;
-  if (k === 'inst') return setInst(R.inst, R.mode);
+  if (k === 'inst') { E.keepWarm(true); return setInst(R.inst, R.mode); }
+  E.keepWarm(false);
   stopListen(); PU.hide(); delete recDlg.dataset.mode;
   setText($('#recMsg'), '마이크를 허용해 주세요.');
   try {
@@ -295,9 +309,10 @@ async function setInst(id, mode) {
   $('#mode').hidden = !I.modes;
   $('#mode').innerHTML = (I.modes || []).map(([k, n]) => `<button data-v="${k}" aria-pressed="${k === R.mode}">${n}</button>`).join('');
   setBars(R.mode === 'machine' ? Math.min(2, R.bars) : R.bars);
-  const still = () => recDlg.open && R.kind === 'inst' && R.inst === id;
-  if (!E.bank.ready(id)) { PU.hide(); $('#recBtn').disabled = true; setText($('#recMsg'), '소리를 불러오는 중이에요.'); $('#pads').innerHTML = '<p class="loading">소리를 불러오는 중이에요.</p>'; }
-  try { await E.bank.load(id); } catch (e) {
+  const tone = E.bank.toneOf(id);
+  const still = () => recDlg.open && R.kind === 'inst' && R.inst === id && E.bank.toneOf(id) === tone;
+  if (!E.bank.ready(id, tone)) { PU.hide(); $('#recBtn').disabled = true; setText($('#recMsg'), '소리를 불러오는 중이에요.'); $('#pads').innerHTML = '<p class="loading">소리를 불러오는 중이에요.</p>'; }
+  try { await E.bank.load(id, tone); } catch (e) {
     console.error(e);
     if (still()) { setText($('#recMsg'), '소리를 불러오지 못했어요.'); $('#pads').innerHTML = '<p class="loading">소리를 불러오지 못했어요. 인터넷을 확인하고 악기를 다시 눌러 주세요.</p>'; }
     return;
@@ -317,6 +332,30 @@ function stopListen() { if (listening) { listening = false; E.endPreview(); if (
 function showListen() { const b = $('#mListen'); if (b) b.textContent = listening ? '그만 듣기' : '미리 듣기'; }
 PU.onDraw = () => queueMicrotask(showListen);
 PU.onPattern = () => { if (listening) E.setPreview(PU.pattern, R.bars, R.track); };
+// 음색 바꾸기: 다 불러온 뒤에 바꾼다. 불러오는 동안은 녹음을 막고, 실패하면 원래 음색으로 둔다
+let toneTok = 0;
+PU.onTone = async (id, tone) => {
+  if (!INST[id]?.tones?.some(t => t[0] === tone) || E.bank.toneOf(id) === tone) return;
+  const tok = ++toneTok, here = () => recDlg.open && R.kind === 'inst' && R.inst === id;
+  if (!E.bank.ready(id, tone)) {
+    $('#recBtn').disabled = true; setText($('#recMsg'), '소리를 불러오는 중이에요.');
+    try { await E.bank.load(id, tone); } catch (e) {
+      console.error(e);
+      if (tok !== toneTok) return;
+      if (here() && !E.rec) { $('#recBtn').disabled = false; setText($('#recMsg'), '먼저 연습하고, 준비되면 녹음을 누르세요.'); }
+      PU.draw();
+      return toast('그 소리를 불러오지 못했어요. 인터넷을 확인해 주세요.');
+    }
+    if (tok !== toneTok) return;              // 그사이 다른 음색을 골랐다
+  }
+  E.bank.tone[id] = tone;
+  store.setSettings(id === 'drum' ? { drumTone: tone } : { guitarTone: tone });
+  PU.draw();
+  if (here()) {
+    if (!E.rec) { $('#recBtn').disabled = false; setText($('#recMsg'), '먼저 연습하고, 준비되면 녹음을 누르세요.'); }
+    if (listening && id === 'drum' && R.mode === 'machine') E.setPreview(PU.pattern, R.bars, R.track, tone);
+  }
+};
 PU.onAct = guard(async a => {
   if (a === 'listen') {
     if (listening) return stopListen();
@@ -336,13 +375,13 @@ let starting = false;
 $('#recBtn').onclick = async () => {
   if (E.rec || starting) return;
   starting = true;
-  try { await E.record(R.track, R.kind, R.bars, R.kind === 'mic' ? {} : { inst: R.inst, mode: R.mode }); phase('wait'); }
+  try { await E.record(R.track, R.kind, R.bars, R.kind === 'mic' ? {} : { inst: R.inst, mode: R.mode, tone: E.bank.toneOf(R.inst) }); phase('wait'); }
   catch (e) { console.error(e); toast('녹음을 시작하지 못했어요. 마이크 허용을 확인해 주세요.'); }
   starting = false;
 };
 $('#recCancel').onclick = () => { E.cancelRec(); phase('setup'); setKind(R.kind); };
 recDlg.addEventListener('cancel', e => { if (E.rec) { e.preventDefault(); $('#recCancel').click(); } });
-recDlg.addEventListener('close', () => { if (recDlg.open) return; stopListen(); PU.hide(); if (E.rec) E.cancelRec(); });
+recDlg.addEventListener('close', () => { if (recDlg.open) return; wheelDirty = true; E.keepWarm(false); stopListen(); PU.hide(); if (E.rec) E.cancelRec(); });
 let asked = false;
 E.onRecorded = r => {
   if (r.silent) {
@@ -359,7 +398,8 @@ E.onRecorded = r => {
 };
 addEventListener('keydown', e => {
   if (e.target.matches('input:not([type=range]):not([type=checkbox])')) return;
-  if (recDlg.open && R.kind === 'inst' && /^[1-9]$/.test(e.key) && !e.repeat) PU.key(e.key - 1);
+  if (recDlg.open && R.kind === 'inst' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && PU.letter(e.code, ageOf(e))) e.preventDefault();
+  else if (recDlg.open && R.kind === 'inst' && /^[1-9]$/.test(e.key) && !e.repeat) PU.key(e.key - 1);
   else if (e.code === 'Space' && !document.querySelector('dialog[open]') && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) $('#play').click(); }
 });
 
@@ -403,7 +443,7 @@ $('#dlgSave').addEventListener('close', () => $('#saveAudio').pause());
 const lat = $('#lat');
 function showLat() { lat.value = Math.round(E.latency * 1000); $('#latOut').textContent = lat.value; fillRange(lat); }
 lat.oninput = () => { E.latency = lat.value / 1000; store.setSettings({ latency: E.latency }); showLat(); };
-$('#openSet').onclick = () => { showLat(); $('#calMsg').textContent = ''; $('#calDots').hidden = true; $('#dlgSet').showModal(); };
+$('#openSet').onclick = () => { showLat(); showTap(); $('#tapMsg').textContent = ''; $('#tapDots').hidden = true; $('#calMsg').textContent = ''; $('#calDots').hidden = true; $('#dlgSet').showModal(); };
 $('#calDots').innerHTML = '<i></i>'.repeat(8);
 $('#calib').onclick = async () => {
   const b = $('#calib'), dots = [...$('#calDots').children], msg = $('#calMsg');
@@ -415,7 +455,20 @@ $('#calib').onclick = async () => {
   } catch { msg.textContent = '마이크를 쓸 수 없어요. 마이크를 허용해 주세요.'; }
   b.disabled = false;
 };
-$('#dlgSet').addEventListener('close', () => { E.calib = null; });
+$('#dlgSet').addEventListener('close', () => { E.calib = null; E.tapCal = null; });
+const tapR = $('#tapLat');
+function showTap() { tapR.value = Math.round(E.tapLat * 1000); $('#tapOut').textContent = tapR.value; fillRange(tapR); }
+tapR.oninput = () => { E.tapLat = tapR.value / 1000; store.setSettings({ tapLat: E.tapLat }); showTap(); };
+$('#tapDots').innerHTML = '<i></i>'.repeat(8);
+$('#tapPad').addEventListener('pointerdown', e => { e.preventDefault(); E.tapAt(ageOf(e)); });
+$('#tapCal').onclick = async () => {
+  const b = $('#tapCal'), pad = $('#tapPad'), dots = [...$('#tapDots').children], msg = $('#tapMsg');
+  b.hidden = true; pad.hidden = false; $('#tapDots').hidden = false; dots.forEach(d => { d.className = ''; }); msg.textContent = '곧 ‘똑’ 소리가 8번 나요.';
+  const r = await E.tapCalibrate(n => { dots[n - 1].className = 'on'; msg.textContent = ''; });
+  if (r?.ok) { store.setSettings({ tapLat: E.tapLat }); showTap(); msg.textContent = `박자를 맞췄어요. (${r.ms}ms 앞당겨요)`; }
+  else if (r) msg.textContent = '누른 박자가 고르지 않았어요. 다시 해 보세요.';
+  b.hidden = false; pad.hidden = true; b.textContent = '다시 하기';
+};
 $('#openHelp').onclick = () => $('#dlgHelp').showModal();
 let cut = false;
 document.addEventListener('visibilitychange', () => {
@@ -424,12 +477,13 @@ document.addEventListener('visibilitychange', () => {
   flush();
   if (E.show) endShow(); else if (E.playing) E.stop();
   if (recDlg.open) recDlg.close();
+  E.keepWarm(false);
   E.closeMic();
 });
 
 /* ---------- 움직이는 그림 ---------- */
 const cv = $('#wheel'), g = cv.getContext('2d'), N = 72, TAU = Math.PI * 2;
-new ResizeObserver(() => { const d = Math.min(2, devicePixelRatio || 1); cv.width = cv.height = Math.round(cv.clientWidth * d); }).observe(cv);
+new ResizeObserver(() => { const d = Math.min(2, devicePixelRatio || 1); cv.width = cv.height = Math.round(cv.clientWidth * d); wheelDirty = true; }).observe(cv);
 function wheel(pos) {
   const S = cv.width, R0 = S / 2, inner = R0 * .33, outer = R0 * .97;
   const rings = Math.max(4, E.tracks.length + (E.tracks.length < MAX ? 1 : 0)), th = (outer - inner) / rings;
@@ -457,7 +511,8 @@ let lastBeat = null;
 function frame() {
   requestAnimationFrame(frame);
   const pos = E.playing ? E.heardNow - E.t0 : null, r = E.rec;
-  wheel(pos);
+  // 녹음 창이 열려 있을 때나 멈춰 있을 때는 뒤쪽 바퀴를 매 프레임 다시 그리지 않아 저사양 기기 터치 지연을 없앤다
+  if (!recDlg.open && (E.playing || wheelDirty)) { wheel(pos); wheelDirty = false; }
   let bt = -1;
   if (pos != null) { const b = Math.floor(pos / E.beatDur + .02); bt = ((b % 4) + 4) % 4; }
   if (bt !== lastBeat) { lastBeat = bt; beatsEls.forEach(x => x.forEach((e, i) => e.classList.toggle('on', i === bt))); }
@@ -493,6 +548,6 @@ if ('serviceWorker' in navigator && !window.__E) addEventListener('load', async 
     await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
     const reg = await navigator.serviceWorker.ready;
     // 첫 화면이 뜬 뒤 악기 소리를 조용히 받아 둔다
-    if (!navigator.connection?.saveData) setTimeout(() => reg.active?.postMessage({ sounds: Object.entries(INST).flatMap(([k, I]) => I.files.map(m => `sounds/${k}/${m}.mp3`)) }), 3000);
+    if (!navigator.connection?.saveData) setTimeout(() => reg.active?.postMessage({ sounds: allSoundUrls() }), 3000);
   } catch (e) { console.warn(e); }
 });

@@ -1,10 +1,11 @@
-import { buildFx } from './sounds.js?v=9';
-import { INST, Bank } from './instruments.js?v=9';
+import { buildFx } from './sounds.js?v=10';
+import { INST, Bank } from './instruments.js?v=10';
 
 const PRE = 0.05;              // 고리 이음매를 부드럽게 잇는 길이(초)
 const ua = navigator.userAgent;
 export const defaultLatency = /Android/.test(ua) ? .16 : /iPad|iPhone/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? .07 : .09;
-const META = ['data', 'bars', 'phase', 'kind', 'peaks', 'inst', 'mode', 'pattern'];
+export const defaultTapLatency = /Android/.test(ua) ? .055 : /iPad|iPhone/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? .025 : 0;
+const META = ['data', 'bars', 'phase', 'kind', 'peaks', 'inst', 'mode', 'tone', 'pattern'];
 const LIVE = .8;               // 누를 때 나는 소리의 크기
 // 노래 코드: 한 마디에 하나씩 되풀이한다
 export const PROGS = ['C-G-Am-F', 'C-Am-F-G', 'Am-F-C-G'];
@@ -17,7 +18,7 @@ export class Engine {
     this.loopBus = c.createGain();
     this.master = c.createGain(); this.master.gain.value = .8;
     this.limiter = c.createDynamicsCompressor();
-    Object.assign(this, { tracks: [], bpm: 90, prog: '', t0: null, nextBeat: 0, metronome: true, headphones: false, quantize: true, latency: defaultLatency, rec: null, level: 0 });
+    Object.assign(this, { tracks: [], bpm: 90, prog: '', t0: null, nextBeat: 0, metronome: true, headphones: false, quantize: true, latency: defaultLatency, tapLat: defaultTapLatency, rec: null, level: 0 });
     setupLimiter(this.limiter);
     this.loopBus.connect(this.master).connect(this.limiter).connect(c.destination);
     this.clickBus = c.createGain(); this.clickBus.connect(c.destination);
@@ -46,6 +47,21 @@ export class Engine {
     if (this.ctx.state !== 'running') await this.ctx.resume();
     this.worklet ||= this.ctx.audioWorklet.addModule(new URL('./recorder-worklet.js', import.meta.url));
     try { await this.worklet; } catch (e) { this.worklet = null; throw e; }
+  }
+  // 휴대폰 오디오 장치가 잠들어 첫 터치 소리가 늦어지는 일을 막는다
+  keepWarm(on) {
+    if (on) {
+      if (this.warmSrc || !this.ctx.createConstantSource) return;
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      const s = this.ctx.createConstantSource();
+      s.offset.value = 1e-7;
+      s.connect(this.ctx.destination);
+      s.start();
+      this.warmSrc = s;
+    } else if (this.warmSrc) {
+      try { this.warmSrc.stop(); this.warmSrc.disconnect(); } catch {}
+      this.warmSrc = null;
+    }
   }
 
   /* ---------- 재생 ---------- */
@@ -182,22 +198,23 @@ export class Engine {
     if (r.wasStopped) this.stop(); else if (!r.isNew) this.startTrack(r.track, 0);
   }
   /* ---------- 악기 연주 ---------- */
-  noteOn(inst, m, { voice, grp, delay = 0, legato = false } = {}) {
+  // age: 손가락이 닿은 뒤 여기까지 걸린 시간(초). 녹음할 때는 그만큼과 화면 지연(tapLat)을 앞당겨 적는다
+  noteOn(inst, m, { voice, grp, delay = 0, legato = false, age = 0, tone } = {}) {
     if (this.ctx.state !== 'running') this.ctx.resume();
-    const nt = this.bank.note(inst, m); if (!nt) return null;
+    const tn = this.bank.toneOf(inst, tone), nt = this.bank.note(inst, m, tn); if (!nt) return null;
     const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
     s.buffer = nt.buf; g.gain.value = LIVE;
     if (nt.le) { s.loop = true; s.loopStart = nt.ls / this.sr; s.loopEnd = nt.le / this.sr; }
     s.connect(g).connect(this.master);
-    const at = this.ctx.currentTime + delay;
+    const now = this.ctx.currentTime, at = now + delay;
     if (legato && nt.le) {                 // 손가락을 미끄러뜨리면 다시 켜지 않고 이어서 낸다
       g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(LIVE, at + .05); s.start(at, nt.ls / this.sr);
-    } else s.start(at);
+    } else s.start(delay > 0 ? at : 0);    // delay가 0이면 다음 오디오 블록에 즉시 내보내 지연을 줄인다
     const h = { inst, m, s, g, on: at };
     if (voice != null) { const k = inst + voice; if (this.voices[k]) this.fade(this.voices[k], .03, 0); this.voices[k] = h; }
-    const r = this.rec, t = this.heardNow + delay;
-    if (r && r.kind !== 'mic' && t > r.start - .12 && t < r.end) {
-      h.ev = { inst, m, t: t - r.start, dur: null, grp, leg: legato && !!nt.le };
+    const r = this.rec, t = this.heardNow + delay - age - this.tapLat;
+    if (r && r.kind !== 'mic' && t > r.start - .16 && t < r.end) {
+      h.ev = { inst, m, tone: tn, t: t - r.start, dur: null, grp, leg: legato && !!nt.le };
       if (grp && grp.t == null) grp.t = h.ev.t;
       r.hits.push(h.ev);
     }
@@ -213,51 +230,58 @@ export class Engine {
     if (h.ev && h.ev.dur == null) h.ev.dur = at - h.on;
   }
   padMix(r) {
-    const n = r.bars * this.barFrames, out = new Float32Array(n), seen = new Set(), step = this.barFrames / 8 / this.sr;
+    const n = r.bars * this.barFrames, out = new Float32Array(n), seen = new Set(), step = this.barFrames / 16 / this.sr;
     const snap = t => Math.round(t / step) * step;
-    for (const h of r.hits) {
-      const I = INST[h.inst], nt = this.bank.note(h.inst, h.m); if (!nt) continue;
+    const at = r.hits.map(h => {
       let t = h.t;
       // 쓸어 친 줄은 첫 줄을 박자에 맞추고 나머지는 간격을 지킨다
       if (r.quant ?? this.quantize) t = h.grp?.t != null && h.t - h.grp.t < .25 ? h.t + snap(h.grp.t) - h.grp.t : snap(t);
-      const f = mod(Math.round(t * this.sr), n), key = h.m + ':' + f;
-      if (seen.has(key)) continue; seen.add(key);
-      const d = nt.data, rel = Math.round((h.dur != null ? I.release || .03 : I.release || .03) * this.sr);
-      const len = h.dur != null ? Math.round(h.dur * this.sr) : I.hold ? Math.max(0, n - Math.round(h.t * this.sr)) : Infinity;
+      return mod(Math.round(t * this.sr), n);
+    });
+    // 열린 하이햇은 다음에 닫힌 하이햇이나 페달을 밟으면 멈춘다
+    const shut = r.hits.flatMap((h, i) => h.inst === 'drum' && (h.m === 42 || h.m === 44) ? [at[i]] : []);
+    r.hits.forEach((h, k) => {
+      const I = INST[h.inst], nt = this.bank.note(h.inst, h.m, h.tone || r.tone); if (!nt) return;
+      const f = at[k], key = h.m + ':' + f;
+      if (seen.has(key)) return; seen.add(key);
+      const d = nt.data, rel = Math.round((I.release || .03) * this.sr);
+      let len = h.dur != null ? Math.round(h.dur * this.sr) : I.hold ? Math.max(0, n - Math.round(h.t * this.sr)) : Infinity;
+      if (h.inst === 'drum' && h.m === 46 && shut.length) len = Math.min(len, ...shut.map(s => mod(s - f - 1, n) + 1));
       for (let j = 0; j < len + rel; j++) {
         let i = h.leg ? j + nt.ls : j;
         if (nt.le) { if (i >= nt.le) i = nt.ls + (i - nt.ls) % (nt.le - nt.ls); } else if (i >= d.length) break;
         const e = (j > len ? 1 - (j - len) / rel : 1) * (h.leg && j < .05 * this.sr ? Math.sqrt(j / (.05 * this.sr)) : 1);
         out[(f + j) % n] += d[i] * e * e * LIVE;
       }
-    }
+    });
     const pk = peak(out); if (pk > .98) for (let i = 0; i < n; i++) out[i] *= .98 / pk;
     return out;
   }
   mixOf(r) { return r.kind === 'mic' ? this.micMix(r) : this.padMix(r); }
 
   /* ---------- 드럼 머신: pattern = {미디번호: [칸 번호(한 마디 16칸)]} ---------- */
-  patternMix(pattern, bars) {
-    const hits = [], st = this.barDur / 16;
-    for (const m in pattern) for (const i of pattern[m]) if (i < bars * 16) hits.push({ inst: 'drum', m: +m, t: i * st, dur: null });
-    return this.padMix({ bars, hits, quant: false });
+  patternMix(pattern, bars, tone) {
+    const hits = [], st = this.barDur / 16, tn = this.bank.toneOf('drum', tone);
+    for (const m in pattern) for (const i of pattern[m]) if (i < bars * 16) hits.push({ inst: 'drum', m: +m, tone: tn, t: i * st, dur: null });
+    return this.padMix({ bars, hits, quant: false, tone: tn });
   }
-  setPreview(pattern, bars, hide) {
+  setPreview(pattern, bars, hide, tone) {
     if (this.pv) this.stopTrack(this.pv);
     if (hide) this.stopTrack(hide);
     this.pv ||= { volume: .9, muted: false, fx: 'none', phase: 0 };
-    Object.assign(this.pv, { data: this.patternMix(pattern, bars), buffer: null, hide });
+    Object.assign(this.pv, { data: this.patternMix(pattern, bars, tone), buffer: null, hide });
     this.startTrack(this.pv, 0);
   }
   endPreview() {
     const p = this.pv; if (!p) return; this.pv = null; this.stopTrack(p);
     if (p.hide && this.tracks.includes(p.hide) && !(p.hide.srcs || []).length) this.startTrack(p.hide, 0);
   }
-  addPattern(t, pattern, bars) {
-    const isNew = !this.tracks.includes(t), prev = isNew ? null : pick(t), data = this.patternMix(pattern, bars);
+  addPattern(t, pattern, bars, tone) {
+    const tn = this.bank.toneOf('drum', tone);
+    const isNew = !this.tracks.includes(t), prev = isNew ? null : pick(t), data = this.patternMix(pattern, bars, tn);
     if (this.pv) this.pv.hide = null; this.endPreview();
     this.stopTrack(t);
-    Object.assign(t, { data, bars, phase: 0, kind: 'inst', inst: 'drum', mode: 'machine', pattern, buffer: null, peaks: peaksOf(data) });
+    Object.assign(t, { data, bars, phase: 0, kind: 'inst', inst: 'drum', mode: 'machine', tone: tn, pattern, buffer: null, peaks: peaksOf(data) });
     if (isNew) this.tracks.push(t);
     if (this.playing) this.startTrack(t, 0); else this.begin(this.ctx.currentTime + .1, 0);
     this.onRecorded({ track: t, prev, isNew });
@@ -290,12 +314,28 @@ export class Engine {
       if (!r.isNew) this.startTrack(t, 0); else if (!this.tracks.length) this.stop();
       return this.onRecorded({ silent: true, track: t, kind: r.kind });
     }
-    Object.assign(t, { data, bars: r.bars, phase: r.phase, kind: r.kind, inst: r.inst, mode: r.mode, pattern: null, buffer: null, peaks: peaksOf(data) });
+    Object.assign(t, { data, bars: r.bars, phase: r.phase, kind: r.kind, inst: r.inst, mode: r.mode, tone: r.tone, pattern: null, buffer: null, peaks: peaksOf(data) });
     if (r.isNew) this.tracks.push(t);
     const at = r.end + r.head;
     this.startTrack(t, at, .01);
     this.onRecorded({ track: t, prev, isNew: r.isNew });
   }
+
+  /* ---------- 화면 박자 맞추기: 똑딱 소리에 맞춰 화면을 8번 누른다 ---------- */
+  async tapCalibrate(onStep) {
+    this.stop(); if (this.ctx.state !== 'running') await this.ctx.resume();
+    const first = this.ctx.currentTime + 1, gap = .6, n = 8, c = this.tapCal = { taps: [], first, gap };
+    for (let i = 0; i < n; i++) this.click(first + i * gap, i % 4 === 0, .9);
+    for (let i = 0; i < n; i++) { await wait((first + i * gap - this.ctx.currentTime) * 1000); if (this.tapCal !== c) return null; onStep(i + 1); }
+    await wait(700); if (this.tapCal !== c) return null; this.tapCal = null;
+    // 누른 때와 가장 가까운 똑딱 소리의 차이
+    const offs = c.taps.map(t => { const k = Math.round((t - this.outLat - first) / gap); return k < 0 || k >= n ? null : t - this.outLat - (first + k * gap); }).filter(x => x != null && x > -.15 && x < .4);
+    if (offs.length < 5) return { ok: false };
+    const s = [...offs].sort((a, b) => a - b), m = s[s.length >> 1];
+    if (offs.filter(x => Math.abs(x - m) < .06).length < 5) return { ok: false };
+    this.tapLat = Math.max(0, Math.min(.35, m)); return { ok: true, ms: Math.round(this.tapLat * 1000) };
+  }
+  tapAt(age) { this.tapCal?.taps.push(this.ctx.currentTime - age); }
 
   /* ---------- 박자 맞추기 ---------- */
   async calibrate(onStep) {

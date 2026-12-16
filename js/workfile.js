@@ -1,7 +1,7 @@
 // 작품 파일(.sori): 'SORI' + 판 번호 + 머리말 길이 + JSON 머리말 + 16비트 소리
-import { INST } from './instruments.js?v=9';
-import { FX } from './sounds.js?v=9';
-import { PROGS } from './engine.js?v=9';
+import { INST, normInst } from './instruments.js?v=10';
+import { FX } from './sounds.js?v=10';
+import { PROGS } from './engine.js?v=10';
 const MAGIC = 0x49524f53, MAXSIZE = 80 * 1024 * 1024; // 'SORI'
 
 export function pack(name, p) {
@@ -28,14 +28,15 @@ export async function unpack(file, colors) {
     if (!int(t.frames, 1, 1e8) || Math.abs(t.frames - want) > 8 || at + t.frames * 2 > buf.byteLength) bad();
     const src = new Int16Array(buf, at, t.frames), data = new Float32Array(t.frames); at += t.frames * 2;
     for (let j = 0; j < data.length; j++) data[j] = src[j] / 32767;
-    const kind = t.kind === 'mic' ? 'mic' : 'inst', inst = kind === 'inst' ? (Object.hasOwn(INST, t.inst) ? t.inst : 'drum') : undefined;
+    const kind = t.kind === 'mic' ? 'mic' : 'inst', inst = kind === 'inst' ? normInst(t.inst) : undefined;
+    const tone = kind === 'inst' && INST[inst]?.tones?.some(x => x[0] === t.tone) ? t.tone : undefined;
     let mode = INST[inst]?.modes?.some(x => x[0] === t.mode) ? t.mode : INST[inst]?.modes?.[0][0], pattern = null;
     if (mode === 'machine') {
       pattern = {};
       for (const k of INST.drum.files) { const l = t.pattern?.[k]; if (Array.isArray(l)) pattern[k] = [...new Set(l.filter(x => int(x, 0, 31)))]; }
       if (!Object.values(pattern).some(l => l.length)) { mode = 'kit'; pattern = null; }
     }
-    return { name: '소리 ' + (i + 1), color: colors.includes(t.color) ? t.color : colors[i], kind, inst, mode, pattern, bars: t.bars, phase: int(t.phase, 0, t.bars - 1) ? t.phase : 0, data,
+    return { name: '소리 ' + (i + 1), color: colors.includes(t.color) ? t.color : colors[i], kind, inst, mode, tone, pattern, bars: t.bars, phase: int(t.phase, 0, t.bars - 1) ? t.phase : 0, data,
       volume: Number.isFinite(t.volume) ? Math.max(0, Math.min(1.5, t.volume)) : .9, muted: t.muted === true, fx: FX.some(x => x[0] === t.fx) ? t.fx : 'none' };
   });
   return { name: String(h.name || '').trim().slice(0, 30) || '가져온 작품', p: { bpm: h.bpm, sr: h.sr, prog: PROGS.includes(h.prog) ? h.prog : '', tracks } };
