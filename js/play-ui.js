@@ -1,5 +1,5 @@
 // 악기별 연주 화면: 건반, 지판, 기타·우쿨렐레 코드, Musicca 버추얼 드럼, 드럼 머신
-import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=13';
+import { INST, CHORDS, UKE_CHORDS, ROOTS, TYPES, solName, isBlack } from './instruments.js?v=14';
 
 const BAR_COLORS = ['#ff6b57', '#ff9c3d', '#ffc23d', '#8fd14f', '#3ecf8e', '#5cc8ff', '#a78bff'];
 const ROW_COLORS = ['#ffc23d', '#ffb02e', '#8fd14f', '#6cc644', '#4fb83a', '#5cc8ff', '#3fa9f5', '#2f8fe0', '#ff9c3d', '#ff6b57', '#f0816f', '#a78bff'];
@@ -145,7 +145,7 @@ export class PlayUI {
     this.syncChords();
     const body = this.chordNeck(I);
     this.root.querySelector('.cneck')?.replaceWith(body);
-    const rows = body.querySelectorAll('.cstr');
+    const rows = [...body.querySelectorAll('.cstr')].reverse(); // 화면은 1번 줄부터, 코드표는 굵은 줄부터
     hs.forEach(([sIdx, h]) => {
       const row = rows[sIdx];
       if (row) {
@@ -307,6 +307,7 @@ export class PlayUI {
   chordNeck(I) {
     const uke = I.look === 'ukulele', map = chordMapOf(this.inst), nStr = I.strings.length;
     const open = [...I.strings].reverse(), sh = [...map[this.chord]], nums = sh.filter(x => x !== 'x').map(Number), hi = Math.max(...nums), base = hi <= 4 ? 1 : Math.min(...nums.filter(Boolean));
+    // 줄 연주·타브 악보와 같게 1번 줄(가는 줄)이 맨 위에 오도록 그린다
     const box = el('neck cneck'); if (this.more) box.style.display = 'none';
     const bodySvg = uke
       ? `<svg class="gbody ubody" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="ubg" cx=".42" cy=".48" r=".78"><stop offset="0" stop-color="#eea85c"/><stop offset=".6" stop-color="#c97932"/><stop offset="1" stop-color="#934f19"/></radialGradient></defs><rect width="400" height="300" fill="url(#ubg)"/><path d="M24-18C90-8 136 22 188 18C246 14 298-14 388-10V310C298 314 246 286 188 282C136 278 90 308 24 318z" fill="none" stroke="#f7d9a3" stroke-opacity=".45" stroke-width="5"/><circle cx="164" cy="150" r="88" fill="none" stroke="#5d2f0e" stroke-width="5"/><circle cx="164" cy="150" r="80" fill="none" stroke="#f8e3b8" stroke-dasharray="9 5" stroke-width="3.5"/><circle cx="164" cy="150" r="71" fill="#231208"/><rect x="308" y="72" width="24" height="156" rx="8" fill="#4b250c" stroke="#2c1405" stroke-width="2"/><rect x="316" y="84" width="5" height="132" rx="2" fill="#f7eedc"/></svg>`
@@ -316,7 +317,7 @@ export class PlayUI {
       const n = x === 'x' ? '' : `data-n="${open[i] + +x}" data-v="${i}"`;
       const fr = Array.from({ length: 5 }, (_, k) => `<i>${x !== 'x' && +x === base + k ? '<em></em>' : ''}</i>`).join('');
       return `<button class="cstr ${x === 'x' ? 'mute' : ''}" ${n} aria-label="${x === 'x' ? '치지 않는 줄' : solName(open[i] + +x)}"><span class="wire ${this.wound(I, sIdx) ? 'wound' : ''}" style="--t:${this.gauge(I, sIdx)}px"></span><b>${x === 'x' ? '×' : x === '0' ? '○' : ''}</b><span class="cf">${fr}</span><span class="cbodyz"></span></button>`;
-    }).join('') + `</div>` + bodySvg + (base > 1 ? `<p class="cbase">${base}번 칸부터</p>` : '');
+    }).reverse().join('') + `</div>` + bodySvg + (base > 1 ? `<p class="cbase">${base}번 칸부터</p>` : '');
     return box;
   }
 
